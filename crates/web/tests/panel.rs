@@ -237,6 +237,12 @@ fn neighbouring_citations_share_the_parentheses() -> TestResult {
     ];
     let docs = Docs::open(&["Hay más|. Otra cosa."], &works)?;
     docs.cite("Zinc")?;
+    docs.cite("Agua")?;
+    let together = "Hay más (Zea, 2021; Paz, 2019). Otra cosa.";
+    assert_eq!(docs.text()?, [together], "sin mover el cursor");
+
+    let docs = Docs::open(&["Hay más|. Otra cosa."], &works)?;
+    docs.cite("Zinc")?;
     // Detrás de la que hay, delante o en medio: Google no dice dónde queda el cursor.
     for (place, title, expected) in [
         (

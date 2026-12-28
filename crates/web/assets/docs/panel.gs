@@ -82,8 +82,9 @@ function insertCitation(code, page, narrative) {
 
   // Junto a otra cita entre paréntesis, comparten paréntesis. Dentro de una que no se puede
   // compartir no se escribe: va detrás.
+  const isBlank = (from, to) => !content.slice(from, to).trim();
   const near = citations_(marks_(text, content), content)
-    .find(({ start, end }) => start <= offset && !content.slice(end, offset).trim());
+    .find(({ start, end }) => isBlank(end, offset) && isBlank(offset, start));
   const joins = near && !narrative && !near.narrative && !near.edited && content[near.end - 1] === ')';
   if (joins) offset = near.end - 1;
   else if (near && near.start < offset && offset < near.end) offset = near.end;

@@ -507,8 +507,46 @@ fn references_of_the_chosen_works_are_exported() -> TestResult {
         (&json!("anavolcanes"), &json!("pazrelaves"))
     );
 
+    let apa = bench.ok(export(&[1], "apa"))?;
+    let apa: Value = serde_json::from_str(apa["text"].as_str().unwrap_or_default())?;
+    assert_eq!(apa["works"][0]["names"], json!(["Paz"]));
+
     assert_eq!(bench.refused(export(&[9], "bibtex"))?.0, 404);
     assert_eq!(export(&[1], "word").send()?.status(), 422);
+    Ok(())
+}
+
+/// Lo que hay que llevar a Google Docs: el código del panel y las obras.
+#[test]
+fn the_google_docs_panel_can_be_copied() -> TestResult {
+    let bench = Bench::start()?.enter()?;
+    let empty = bench.get("/api/google-docs")?;
+    assert_eq!(empty["works"], r#"{"kento":1,"works":[]}"#);
+    let code = empty["code"].as_str().unwrap_or_default();
+    assert!(
+        code.contains("@OnlyCurrentDoc"),
+        "solo pide permiso para el documento"
+    );
+    assert!(
+        code.contains("function onOpen()")
+            && code.contains("const PANEL = String.raw`<!doctype html>")
+    );
+
+    bench.add("a.pdf", "Relaves")?;
+    bench.add("b.pdf", "Volcanes de Puno")?;
+    bench.post("/api/works/2/confirm")?;
+    let copied = bench.get("/api/google-docs")?;
+    let copied: Value = serde_json::from_str(copied["works"].as_str().unwrap_or_default())?;
+    let works = copied["works"].as_array().ok_or("sin obras")?;
+    let shown: Vec<_> = works
+        .iter()
+        .map(|work| (&work["title"], &work["draft"]))
+        .collect();
+    let expected = [("Relaves", true), ("Volcanes de Puno", false)];
+    assert_eq!(json!(shown), json!(expected));
+    // Cada una lleva su PDF como seña, para reconocerla en el documento.
+    let code = |i: usize| works[i]["codes"][0].as_str().map(str::len);
+    assert_eq!((code(0), code(1)), (Some(12), Some(12)));
     Ok(())
 }
 

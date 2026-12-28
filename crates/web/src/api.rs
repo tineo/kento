@@ -21,7 +21,7 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use crate::{
-    App, drive,
+    App, DOCS_PANEL, drive,
     error::Refusal,
     guard,
     views::{Info, Pair, Work, WorkDetail},
@@ -51,6 +51,7 @@ pub(crate) fn router(app: Arc<App>) -> Router {
         .route("/api/works/{id}/distinct/{other}", post(distinct))
         .route("/api/duplicates", get(duplicates))
         .route("/api/export", post(export))
+        .route("/api/google-docs", get(google_docs))
         .route("/api/drive", get(drive::status))
         .route(
             "/api/drive/login",
@@ -278,6 +279,7 @@ struct Chosen {
 enum FormatName {
     Bibtex,
     Csl,
+    Apa,
 }
 
 #[derive(Serialize)]
@@ -294,6 +296,7 @@ async fn export(State(app): Shared, Json(chosen): Json<Chosen>) -> Result<Json<R
     let format = match chosen.format {
         FormatName::Bibtex => Format::Bibtex,
         FormatName::Csl => Format::CslJson,
+        FormatName::Apa => Format::Apa,
     };
     let works: Vec<ItemId> = chosen.works.into_iter().map(ItemId).collect();
     let numbers = |items: Vec<ItemId>| items.into_iter().map(|item| item.0).collect();
@@ -303,6 +306,26 @@ async fn export(State(app): Shared, Json(chosen): Json<Chosen>) -> Result<Json<R
             text: exported.text,
             incomplete: numbers(exported.incomplete),
             unsplit: numbers(exported.unsplit),
+        }))
+    })
+    .await
+}
+
+#[derive(Serialize)]
+struct DocsPanel {
+    /// El código que se pega en el documento.
+    code: &'static str,
+    /// Las obras que se llevan al panel, en el JSON que entiende.
+    works: String,
+}
+
+async fn google_docs(State(app): Shared) -> Result<Json<DocsPanel>> {
+    with_library(app, |_, library| {
+        let items = library.store().list_items(&ItemFilter::default())?;
+        let items: Vec<ItemId> = items.into_iter().map(|item| item.id).collect();
+        Ok(Json(DocsPanel {
+            code: DOCS_PANEL,
+            works: kento_export::export(library.store(), &items, Format::Apa)?.text,
         }))
     })
     .await

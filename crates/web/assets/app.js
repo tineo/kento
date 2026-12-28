@@ -92,6 +92,8 @@ const state = {
   open: null,
   /** El dato que se está corrigiendo. */
   editing: null,
+  /** El estilo con que se citó la última vez. */
+  style: "apa7",
   drive: null,
 };
 
@@ -440,16 +442,96 @@ async function removeWork(work) {
 
 const references = (works, format) => attempt(() => send("POST", "export", { works, format }));
 
-/** Enseña la referencia de una obra, para copiarla. */
+/**
+ * Copia un texto y, si lo lleva, el mismo con su formato. Hay que llamarla en el propio clic, sin
+ * esperar antes a nada: después, Safari ya no deja.
+ */
+async function copy(text, html) {
+  const fill = (event) => {
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", text);
+    if (html) event.clipboardData.setData("text/html", html);
+  };
+  // Safari solo copia si hay algo seleccionado, y dentro del cuadro que esté abierto.
+  const decoy = h("span", { className: "visually-hidden" }, "·");
+  (document.querySelector("dialog[open]") ?? document.body).append(decoy);
+  getSelection().selectAllChildren(decoy);
+  document.addEventListener("copy", fill);
+  const done = document.execCommand("copy");
+  document.removeEventListener("copy", fill);
+  decoy.remove();
+  if (!done) await navigator.clipboard.writeText(text);
+}
+
+/** Un botón que copia, y lo dice en su sitio. */
+function copyButton(label, content, primary = false) {
+  return h("button", { type: "button", className: primary && "primary", onclick: async ({ currentTarget: button }) => {
+    try {
+      await copy(...content());
+      button.textContent = "Copiado";
+    } catch {
+      button.textContent = "No se pudo copiar";
+    }
+    setTimeout(() => { button.textContent = label; }, 2000);
+  } }, label);
+}
+
+const STYLES = [["apa7", "APA 7"], ["apa6", "APA 6"], ["latex", "LaTeX"]];
+
+/** «p. 45» o «pp. 45-47». Si no es un número, como «cap. 2», va tal cual. */
+function pages(text) {
+  if (!text) return "";
+  if (/^([\d.]+|[ivxlcdm]+)$/i.test(text)) return `, p. ${text}`;
+  return /^[\d.\s,y–-]+$/.test(text) ? `, pp. ${text}` : `, ${text}`;
+}
+
+/** Enseña cómo se cita una obra, para copiarlo. */
 async function cite(work) {
-  const answer = await references([work.id], "bibtex");
-  if (!answer || !(await choose("Citar en LaTeX", h("pre", null, answer.text.trim()), [["copy", "Copiar"]], "Cerrar"))) return;
-  try {
-    await navigator.clipboard.writeText(answer.text);
-    notify("Referencia copiada");
-  } catch {
-    notify("El navegador no deja copiar. Selecciona el texto y cópialo a mano.", true);
-  }
+  const answers = await Promise.all([references([work.id], "apa"), references([work.id], "bibtex")]);
+  if (!answers.every(Boolean)) return;
+  const [apa, bibtex] = answers;
+  const [cited] = JSON.parse(apa.text).works;
+  const page = h("input", { placeholder: "opcional", autocomplete: "off", oninput: () => render() });
+  const shown = h("div", null);
+  const row = (content, hint, copied, primary) => h("div", { className: "way" },
+    h("p", null, content, h("span", { className: "hint" }, hint)), copyButton("Copiar", copied, primary));
+
+  const render = () => {
+    if (state.style === "latex") {
+      shown.replaceChildren(h("pre", null, bibtex.text.trim()), copyButton("Copiar", () => [bibtex.text], true));
+      return;
+    }
+    // La sexta edición nombra a todos la primera vez.
+    const names = (state.style === "apa6" && cited.first) || cited.names[0];
+    const when = cited.year + pages(page.value.trim());
+    const pieces = cited[state.style].map(([text, look]) => (look.includes("i") ? h("i", null, text) : text));
+    const reference = h("span", { className: "reference" }, pieces);
+    shown.replaceChildren(
+      row(`(${names}, ${when})`, "Al final de la frase", () => [`(${names}, ${when})`], true),
+      row(`${names} (${when})`, "Dentro de la frase", () => [`${names} (${when})`]),
+      row(reference, "En la bibliografía", () => {
+        const paragraph = h("p", null, pieces.map((piece) => piece.cloneNode?.(true) ?? piece));
+        paragraph.style.marginLeft = "36pt";
+        paragraph.style.textIndent = "-36pt";
+        return [reference.textContent, paragraph.outerHTML];
+      }));
+  };
+  const pageField = h("label", { className: "page-field" }, "Página", page);
+  const pick = (style) => {
+    state.style = style;
+    pageField.hidden = style === "latex";
+    render();
+  };
+  const styles = h("fieldset", { className: "segments" }, h("legend", { className: "visually-hidden" }, "Estilo"),
+    STYLES.map(([value, label]) => h("label", null,
+      h("input", { type: "radio", name: "style", value, checked: value === state.style, onchange: () => pick(value) }), label)));
+  pick(state.style);
+  await choose("Citar", h("div", { className: "citing" },
+    h("div", { className: "ways" }, styles, pageField),
+    apa.incomplete.length > 0 && h("p", { className: "wrong" }, "Le falta algún dato para citarla bien."),
+    shown,
+    h("p", { className: "hint" }, "¿Escribes en Google Docs? ", h("a", { href: "#/google-docs", onclick: () => $("ask").close() }, "Cita sin salir del documento"))),
+  [], "Cerrar");
 }
 
 const FORMATS = {
@@ -542,6 +624,36 @@ async function setApart(first, second) {
     notify("No se volverá a avisar de esa pareja");
     await openCopies();
   }
+}
+
+// Google Docs ----------------------------------------------------------------------------
+
+/** Cómo poner el panel en un documento, y las obras que se llevan a él. */
+async function openDocs() {
+  const panel = await attempt(() => api("google-docs"));
+  if (!panel) return;
+  const all = JSON.parse(panel.works);
+  const confirmed = { ...all, works: all.works.filter(({ draft }) => !draft) };
+  const [total, ready] = [all.works.length, confirmed.works.length];
+  const step = (title, hint, ...content) => h("section", { className: "card step" },
+    h("header", null, h("h2", null, title), h("span", { className: "hint" }, hint)), content);
+  $("docs").replaceChildren(
+    h("h1", null, "Google Docs"),
+    h("p", { className: "lead" }, "Cita en APA sin salir de tu documento. Pones el cursor, eliges la obra en el panel de Kento, y la bibliografía se hace con lo que vas citando."),
+    step("Pon el panel en tu documento", "Una vez por documento",
+      h("ol", null,
+        h("li", null, copyButton("Copiar el código", () => [panel.code], true)),
+        h("li", null, "En tu documento, abre ", h("b", null, "Extensiones → Apps Script"), ". Borra lo que salga, pega el código y guarda con ⌘S o Ctrl+S."),
+        h("li", null, "Vuelve al documento y recarga la página. Junto a «Ayuda» aparece el menú ", h("b", null, "Kento"), ": elige ", h("b", null, "Abrir el panel"), ". La primera vez, Google te pide permiso, y es solo para ese documento."))),
+    step("Lleva tus obras al panel", "Cada vez que añadas o corrijas alguna",
+      total === 0
+        ? h("p", null, "Todavía no tienes ninguna. Añade primero algún PDF.")
+        : h("ol", null,
+            h("li", null, copyButton(total === 1 ? "Copiar mi obra" : `Copiar mis ${total.toLocaleString("es")} obras`, () => [panel.works], true),
+              ready > 0 && ready < total && copyButton(`Copiar solo las confirmadas (${ready.toLocaleString("es")})`, () => [JSON.stringify(confirmed)])),
+            h("li", null, "Pégalas en el panel. Si ya tenía otras, pulsa antes ", h("b", null, "Traer obras"), "."))),
+    h("p", { className: "hint" }, "¿Algo no sale? ",
+      h("a", { href: "https://github.com/tineo/kento/blob/main/docs/google-docs.md", target: "_blank", rel: "noreferrer" }, "Paso a paso y problemas frecuentes")));
 }
 
 // Google Drive ---------------------------------------------------------------------------
@@ -676,21 +788,29 @@ async function addWaiting() {
 
 // Moverse --------------------------------------------------------------------------------
 
+/** Las pantallas que no son la biblioteca: su dirección, su sitio y su nombre. */
+const PAGES = {
+  copias: ["copies", "Posibles copias"],
+  "google-docs": ["docs", "Google Docs"],
+  drive: ["drive", "Google Drive"],
+};
+
 async function route() {
   const [, view, id] = location.hash.split("/");
-  const page = { copias: "copies", drive: "drive" }[view] ?? "library";
-  for (const name of ["library", "copies", "drive"]) $(name).hidden = name !== page;
+  const [page, name] = PAGES[view] ?? ["library"];
+  for (const place of ["library", "copies", "docs", "drive"]) $(place).hidden = place !== page;
   for (const link of document.querySelectorAll(".bar nav a")) {
-    const own = { "#/copias": "copies", "#/drive": "drive" }[link.getAttribute("href")] ?? "library";
+    const [own] = PAGES[link.getAttribute("href").slice(2)] ?? ["library"];
     if (own === page) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
+  if (name) document.title = `${name} · Kento`;
   state.editing = null;
   if (page === "copies") {
-    document.title = "Posibles copias · Kento";
     await openCopies();
+  } else if (page === "docs") {
+    await openDocs();
   } else if (page === "drive") {
-    document.title = "Google Drive · Kento";
     state.drive = null;
     await loadDrive();
   } else if (view === "obra") {
