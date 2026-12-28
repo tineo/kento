@@ -32,7 +32,8 @@ main() {
     temporary=$(mktemp -d)
     trap 'rm -rf "$temporary"' EXIT
     release=https://github.com/$repository/releases/latest/download
-    echo "Descargando $package…"
+    # Con llaves: el sh de macOS tomaría los puntos suspensivos por parte del nombre.
+    echo "Descargando ${package}…"
     curl -fsSL -o "$temporary/$package" "$release/$package" || {
         failure=$?
         # Con 22, GitHub contestó que no existe. Lo demás son problemas de conexión.
@@ -40,10 +41,11 @@ main() {
         compile "El paquete para Mac de la última versión todavía no está."
     }
     curl -fsSL -o "$temporary/$sums" "$release/$sums"
-    (cd "$temporary" && grep " $package\$" "$sums" | check > /dev/null) || {
+    expected=$(grep " $package\$" "$temporary/$sums" | cut -d ' ' -f 1)
+    if [ -z "$expected" ] || [ "$(digest "$temporary/$package")" != "$expected" ]; then
         echo "Lo descargado no es lo que se publicó. No se ha instalado nada." >&2
         exit 1
-    }
+    fi
 
     tar -xzf "$temporary/$package" -C "$temporary"
     mkdir -p "$folder"
@@ -80,13 +82,13 @@ main() {
     fi
 }
 
-check() {
+digest() {
     # macOS no siempre trae sha256sum.
     if command -v sha256sum > /dev/null; then
-        sha256sum -c -
+        sha256sum "$1"
     else
-        shasum -a 256 -c -
-    fi
+        shasum -a 256 "$1"
+    fi | cut -d ' ' -f 1
 }
 
 # Dice por qué no hay paquete y cómo compilarlo, y termina.
