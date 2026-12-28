@@ -50,6 +50,9 @@ fn run(args: Args, out: &mut dyn Write) -> Result {
             field,
             source,
         } => works::use_proposal(&mut existing()?, item, field, source, out)?,
+        Command::Edit { item, field, value } => {
+            works::edit(&mut existing()?, item, field, &value, out)?;
+        }
         Command::Confirm(item) => works::confirm(&mut existing()?, item, out)?,
         Command::Reopen(item) => works::reopen(&mut existing()?, item, out)?,
         Command::Refresh(items) => works::refresh(&mut existing()?, &items, out)?,

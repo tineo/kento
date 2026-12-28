@@ -1,4 +1,4 @@
-use crate::domain::{BlankName, CollectionId, Field, FileId, ItemId, Source};
+use crate::domain::{BlankName, CollectionId, Field, FileId, InvalidValue, ItemId, Source};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -25,6 +25,8 @@ pub enum StoreError {
     },
     #[error(transparent)]
     BlankName(#[from] BlankName),
+    #[error(transparent)]
+    InvalidValue(#[from] InvalidValue),
     #[error("la base pertenece a una versión más nueva de Kento")]
     SchemaTooNew,
     #[error("error de SQLite")]

@@ -322,10 +322,28 @@ pub fn use_proposal(
         }
         result => result?,
     }
+    show_one(library, item, field, out)
+}
+
+pub fn edit(
+    library: &mut Library,
+    item: ItemId,
+    field: Field,
+    value: &str,
+    out: &mut dyn Write,
+) -> Result {
+    library.store_mut().edit_item(item, field, value)?;
+    show_one(library, item, field, out)
+}
+
+/// Cómo quedó un dato tras cambiarlo.
+fn show_one(library: &Library, item: ItemId, field: Field, out: &mut dyn Write) -> Result {
     let review = library.store().review(item)?;
     let review = review.ok_or(StoreError::ItemNotFound(item))?;
-    let changed = review.fields.iter().find(|review| review.field == field);
-    changed.map_or(Ok(()), |changed| show_field(changed, out))
+    match review.fields.iter().find(|review| review.field == field) {
+        Some(changed) => show_field(changed, out),
+        None => write_cell(text::label(field), "(vacío)", out),
+    }
 }
 
 pub fn confirm(library: &mut Library, item: ItemId, out: &mut dyn Write) -> Result {

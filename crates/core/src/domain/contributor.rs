@@ -45,6 +45,17 @@ impl Contributor {
         })
     }
 
+    /// «Pérez Ruiz, Ana», para que se vea si el nombre está separado.
+    pub fn surname_first(&self) -> String {
+        match self {
+            Self::Person {
+                given: Some(given),
+                family,
+            } => format!("{family}, {given}"),
+            person => person.to_string(),
+        }
+    }
+
     /// Las formas de separar un nombre que llegó entero, para que alguien elija. No
     /// corta tras una partícula («Luis | de la Cruz») ni antes de una inicial
     /// («Jane Q. | Doe»).

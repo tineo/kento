@@ -2,7 +2,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, named_params, pa
 
 use super::{Store, StoreError, files, labels};
 use crate::domain::{
-    CollectionId, Contributor, Item, ItemData, ItemId, ItemSummary, ItemType, PartialDate,
+    CollectionId, Contributor, Field, Item, ItemData, ItemId, ItemSummary, ItemType, PartialDate,
     ReviewStatus, Role, TagId, canonical_key,
 };
 
@@ -48,6 +48,16 @@ impl Store {
             |row| summary_from_row(&self.conn, row),
         )?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Escribe un solo campo, como [`ItemData::set_value`]. Los demás no cambian.
+    pub fn edit_item(&mut self, item: ItemId, field: Field, text: &str) -> Result<(), StoreError> {
+        self.write(|tx| {
+            let found = load(tx, item)?.ok_or(StoreError::ItemNotFound(item))?;
+            let mut data = found.data;
+            data.set_value(field, text)?;
+            save(tx, item, &data)
+        })
     }
 
     /// Sustituye toda la metadata del item, autores y asesores incluidos. A uno

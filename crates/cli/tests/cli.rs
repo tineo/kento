@@ -212,6 +212,18 @@ fn a_paper_goes_from_the_pdf_to_the_library() -> TestResult {
         &["Mercurio en lagunas"],
     );
 
+    let edited = terminal.ok(&["edit", "1", "autores", "Paz Soto, Ana; OMS"])?;
+    assert_contains(&edited, &["Paz Soto, Ana; OMS [a mano]"]);
+    assert_contains(
+        &terminal.ok(&["edit", "1", "tipo", "ponencia"])?,
+        &["tipo", "ponencia"],
+    );
+    assert_contains(
+        &terminal.fails(&["edit", "1", "fecha", "ayer"])?,
+        &["2021-05-30"],
+    );
+    assert_contains(&terminal.ok(&["edit", "1", "volumen", ""])?, &["(vacío)"]);
+
     assert_contains(&terminal.ok(&["confirm", "1"])?, &["Obra 1 confirmada"]);
     assert_contains(
         &terminal.ok(&["list"])?,

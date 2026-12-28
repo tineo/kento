@@ -79,6 +79,15 @@ pub fn value(field: Field, value: &str) -> String {
     }
 }
 
+/// Lo contrario de [`value`]: un tipo de obra se escribe con el nombre que se muestra.
+pub fn written(field: Field, text: &str) -> String {
+    let named = |kind: &&ItemType| canonical_key(item_type(**kind)) == canonical_key(text);
+    match (field, ItemType::ALL.iter().find(named)) {
+        (Field::ItemType, Some(kind)) => kind.as_str().to_owned(),
+        _ => text.to_owned(),
+    }
+}
+
 pub fn sources(sources: &[Source]) -> String {
     let names: Vec<&str> = sources.iter().map(|source| source.as_str()).collect();
     names.join(", ")

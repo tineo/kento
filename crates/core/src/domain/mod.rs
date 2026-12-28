@@ -18,7 +18,7 @@ pub use canonical_key::canonical_key;
 pub(crate) use contributor::Role;
 pub use contributor::{BlankName, Contributor};
 pub use date::{InvalidDate, PartialDate};
-pub use field::Field;
+pub use field::{Field, InvalidValue};
 pub use file::{FileRecord, InvalidPath, InvalidSha256, LibraryPath, NewFile, Sha256, SyncStatus};
 pub use identifiers::{ArxivId, Doi, Handle, InvalidIdentifier, Isbn, Issn};
 pub use item::{Item, ItemData, ItemSummary, ItemType, ReviewStatus};

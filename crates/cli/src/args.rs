@@ -21,6 +21,7 @@ Añadir y encontrar
 Revisar
   show OBRA             Muestra de dónde salió cada dato, qué falta y a qué se parece
   use OBRA DATO FUENTE  Usa lo que dice otra fuente, como en: kento use 3 fecha pdf
+  edit OBRA DATO VALOR  Corrige un dato: kento edit 3 autores \"Paz, Ana; Rey, Luis\"
   confirm OBRA          Da por buena su metadata
   reopen OBRA           La deja otra vez sin confirmar
   refresh OBRA...       Vuelve a preguntar por ella; respeta lo que hayas cambiado
@@ -61,6 +62,11 @@ pub enum Command {
         item: ItemId,
         field: Field,
         source: Source,
+    },
+    Edit {
+        item: ItemId,
+        field: Field,
+        value: String,
     },
     Confirm(ItemId),
     Reopen(ItemId),
@@ -139,13 +145,20 @@ fn read(name: &str, rest: Vec<OsString>, offline: bool, sure: bool) -> Result<Co
         ("show", [item]) => Command::Show(id(item)?),
         ("use", [item, field, source]) => Command::Use {
             item: id(item)?,
-            field: text::field(field)
-                .ok_or_else(|| not_one_of(field, "un dato", text::fields()))?,
+            field: read_field(field)?,
             source: Source::parse(&source.to_lowercase()).ok_or_else(|| {
                 let sources = Source::ALL.iter().map(|source| source.as_str());
                 not_one_of(source, "una fuente", sources)
             })?,
         },
+        ("edit", [item, field, value @ ..]) if !value.is_empty() => {
+            let field = read_field(field)?;
+            Command::Edit {
+                item: id(item)?,
+                field,
+                value: text::written(field, &value.join(" ")),
+            }
+        }
         ("confirm", [item]) => Command::Confirm(id(item)?),
         ("reopen", [item]) => Command::Reopen(id(item)?),
         ("refresh", items @ [_, ..]) => Command::Refresh(
@@ -178,6 +191,10 @@ fn read(name: &str, rest: Vec<OsString>, offline: bool, sure: bool) -> Result<Co
 fn id(text: &str) -> Result<ItemId, String> {
     let number = text.parse().map(ItemId);
     number.map_err(|_| format!("«{text}» no es el número de una obra"))
+}
+
+fn read_field(name: &str) -> Result<Field, String> {
+    text::field(name).ok_or_else(|| not_one_of(name, "un dato", text::fields()))
 }
 
 fn not_one_of<'a>(text: &str, what: &str, valid: impl Iterator<Item = &'a str>) -> String {
@@ -258,6 +275,30 @@ mod tests {
                     item: three,
                     field: Field::Title,
                     source: Source::Crossref,
+                },
+            ),
+            (
+                "edit 3 fecha 2021-05",
+                Command::Edit {
+                    item: three,
+                    field: Field::Date,
+                    value: "2021-05".into(),
+                },
+            ),
+            (
+                "edit 3 titulo Agua y oro",
+                Command::Edit {
+                    item: three,
+                    field: Field::Title,
+                    value: "Agua y oro".into(),
+                },
+            ),
+            (
+                "edit 3 tipo Tesis",
+                Command::Edit {
+                    item: three,
+                    field: Field::ItemType,
+                    value: "thesis".into(),
                 },
             ),
             ("confirm 3", Command::Confirm(three)),

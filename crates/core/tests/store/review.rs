@@ -96,6 +96,36 @@ fn a_hand_written_value_has_no_source_and_keeps_its_alternatives() -> TestResult
 }
 
 #[test]
+fn editing_changes_only_that_field() -> TestResult {
+    let (mut store, item) = reviewed()?;
+    let before = store.item(item)?.ok_or("falta")?.data;
+    store.edit_item(item, Field::Volume, " 14 ")?;
+    let after = store.item(item)?.ok_or("falta")?.data;
+    assert_eq!(
+        after,
+        ItemData {
+            volume: Some("14".into()),
+            ..before
+        }
+    );
+
+    // Ya no lo dice ninguna fuente, pero lo que decían sigue a mano.
+    let review = review(&store, item)?;
+    let volume = field(&review, Field::Volume)?;
+    assert_eq!((volume.sources.len(), volume.alternatives.len()), (0, 2));
+
+    let wrong = store.edit_item(item, Field::Date, "ayer");
+    assert!(matches!(wrong, Err(StoreError::InvalidValue(_))));
+    assert_eq!(store.item(item)?.ok_or("falta")?.data, after);
+    let ghost = store.edit_item(ItemId(99), Field::Title, "x");
+    assert!(matches!(ghost, Err(StoreError::ItemNotFound(_))));
+    store.confirm_item(item)?;
+    let untitled = store.edit_item(item, Field::Title, "");
+    assert!(matches!(untitled, Err(StoreError::MissingTitle(_))));
+    Ok(())
+}
+
+#[test]
 fn using_a_proposal_changes_only_that_field() -> TestResult {
     let (mut store, item) = reviewed()?;
     let before = store.item(item)?.ok_or("falta")?.data;
