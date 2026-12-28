@@ -30,14 +30,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Los dos hacen el mismo paquete. GitHub tiene pocos Mac con Apple Silicon, y vale
-          # el que antes consiga uno.
-          - para: Mac M1 (macOS 15)
-            equipo: macos-15
-            paquete: macos-arm64
-            destino: aarch64-apple-darwin
-          - para: Mac M1 (macOS 26)
-            equipo: macos-26
+          - para: Mac con Apple Silicon (M1 o posterior)
+            equipo: macos-latest
             paquete: macos-arm64
             destino: aarch64-apple-darwin
           # Estáticos, para que sirvan en cualquier distribución.
@@ -51,7 +45,8 @@ jobs:
             destino: aarch64-unknown-linux-musl
     steps:
       - uses: actions/checkout@v7
-      - name: Compilar
+      - name: Preparar
+        id: preparar
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update -q
@@ -60,7 +55,18 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup target add ${{ matrix.destino }}
-          cargo build --release --locked --package kento --target ${{ matrix.destino }}
+          echo "rust=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      # Las dependencias son casi todo lo que hay que compilar, y rara vez cambian.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ matrix.paquete }}-${{ steps.preparar.outputs.rust }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ matrix.paquete }}-${{ steps.preparar.outputs.rust }}-
+      - name: Compilar
+        run: cargo build --release --locked --package kento --target ${{ matrix.destino }}
       - name: Empaquetar
         run: |
           mkdir paquete
