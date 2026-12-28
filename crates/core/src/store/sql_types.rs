@@ -7,7 +7,7 @@ use rusqlite::{
 
 use crate::domain::{
     ArxivId, CollectionId, Doi, FileId, Handle, Isbn, Issn, ItemId, ItemType, LibraryPath,
-    ReviewStatus, Role, Sha256, SyncStatus, TagId,
+    ReviewStatus, Role, Sha256, Source, SyncStatus, TagId,
 };
 
 macro_rules! stored_as_integer {
@@ -47,7 +47,7 @@ stored_as_integer!(ItemId, FileId, CollectionId, TagId);
 stored_as_text!(Doi, ArxivId, Handle, Isbn, Issn, LibraryPath; |text| {
     Ok(Self::from_checked(text.to_owned()))
 });
-stored_as_text!(ItemType, ReviewStatus, Role, SyncStatus; |text| {
+stored_as_text!(ItemType, ReviewStatus, Role, Source, SyncStatus; |text| {
     Self::parse(text).ok_or_else(|| FromSqlError::other(UnknownValue(text.to_owned())))
 });
 

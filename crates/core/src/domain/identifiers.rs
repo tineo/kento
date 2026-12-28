@@ -18,8 +18,23 @@ pub struct InvalidIdentifier {
 macro_rules! identifier {
     ($(#[$doc:meta])* $name:ident, $kind:literal, $normalize:ident) => {
         $(#[$doc])*
-        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        #[serde(into = "String", try_from = "String")]
         pub struct $name(String);
+
+        impl From<$name> for String {
+            fn from(id: $name) -> Self {
+                id.0
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = InvalidIdentifier;
+
+            fn try_from(text: String) -> Result<Self, Self::Error> {
+                Self::parse(&text)
+            }
+        }
 
         impl $name {
             /// Acepta también la URL y la forma con etiqueta («doi:...»).

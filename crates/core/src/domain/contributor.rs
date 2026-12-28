@@ -14,7 +14,8 @@ text_enum!(
 ///
 /// Se construye con [`person`](Self::person) o [`literal`](Self::literal), que
 /// rechazan los nombres en blanco.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(into = "Parts", try_from = "Parts")]
 pub enum Contributor {
     #[non_exhaustive]
     Person {
@@ -42,6 +43,42 @@ impl Contributor {
         Ok(Self::Literal {
             name: non_blank(name)?,
         })
+    }
+}
+
+/// Un nombre en JSON, con las mismas claves que usa CSL.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Parts {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    given: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    family: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    literal: Option<String>,
+}
+
+impl From<Contributor> for Parts {
+    fn from(contributor: Contributor) -> Self {
+        let (given, family, literal) = match contributor {
+            Contributor::Person { given, family } => (given, Some(family), None),
+            Contributor::Literal { name } => (None, None, Some(name)),
+        };
+        Self {
+            given,
+            family,
+            literal,
+        }
+    }
+}
+
+impl TryFrom<Parts> for Contributor {
+    type Error = BlankName;
+
+    fn try_from(parts: Parts) -> Result<Self, Self::Error> {
+        match parts.family {
+            Some(family) => Self::person(parts.given.as_deref(), &family),
+            None => Self::literal(&parts.literal.unwrap_or_default()),
+        }
     }
 }
 

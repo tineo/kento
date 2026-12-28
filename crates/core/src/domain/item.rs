@@ -1,4 +1,5 @@
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 use super::{
     ArxivId, Collection, Contributor, Doi, FileRecord, Handle, Isbn, Issn, ItemId, PartialDate,
@@ -29,7 +30,7 @@ text_enum!(
 /// Metadata editable de una obra.
 ///
 /// Al guardar, `Store` recorta los textos, y uno en blanco equivale a `None`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemData {
     pub item_type: ItemType,
     pub title: Option<String>,
@@ -58,7 +59,9 @@ pub struct ItemData {
     pub repository_url: Option<String>,
 
     /// En el orden en que firman.
+    #[serde(default)]
     pub authors: Vec<Contributor>,
+    #[serde(default)]
     pub advisors: Vec<Contributor>,
 }
 
@@ -88,6 +91,22 @@ impl ItemData {
             authors: Vec::new(),
             advisors: Vec::new(),
         }
+    }
+
+    /// Toma de `other` los campos que aquí faltan. No mezcla listas de personas:
+    /// o vale la propia o la ajena entera.
+    pub fn fill_gaps(&mut self, other: &Self) {
+        macro_rules! fill {
+            ($missing:ident: $($field:ident),+) => {$(
+                if self.$field.$missing() {
+                    self.$field.clone_from(&other.$field);
+                }
+            )+};
+        }
+        fill!(is_none: title, abstract_text, language, date, container_title, volume, issue,
+            pages, publisher, doi, arxiv_id, handle, isbn, issn, institution, faculty, degree,
+            repository_url);
+        fill!(is_empty: authors, advisors);
     }
 }
 

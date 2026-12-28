@@ -7,8 +7,8 @@ use std::{
 };
 
 use kento_core::{
-    ArxivId, Doi, Handle, Isbn, Issn, ItemData, ItemFilter, NewFile, PartialDate, Sha256, Store,
-    StoreError,
+    ArxivId, Doi, Handle, Isbn, Issn, ItemData, ItemFilter, ItemId, NewFile, PartialDate, Sha256,
+    Store, StoreError,
 };
 use rusqlite::Connection;
 
@@ -23,6 +23,29 @@ fn a_library_is_still_there_after_reopening() -> TestResult {
     let item = store.item(id)?.ok_or("se perdió")?;
     assert_eq!(item.data.title.as_deref(), Some("Persistente"));
     assert_eq!(store.search("persistente", 10)?.len(), 1);
+    Ok(())
+}
+
+/// Una base creada con la primera versión, ya con datos dentro.
+#[test]
+fn an_older_library_is_upgraded_without_losing_data() -> TestResult {
+    let disk = OnDisk::new()?;
+    let old = disk.sql()?;
+    old.execute_batch(include_str!("../../migrations/0001_init.sql"))?;
+    old.execute_batch(
+        "PRAGMA user_version = 1;
+         INSERT INTO items (id, item_type, title) VALUES (5, 'thesis', 'De antes');
+         INSERT INTO authors (item_id, position, family_name) VALUES (5, 1, 'Quispe');",
+    )?;
+
+    let mut store = disk.store()?;
+    let item = store.item(ItemId(5))?.ok_or("se perdió")?;
+    assert_eq!(item.data.title.as_deref(), Some("De antes"));
+    assert_eq!(item.data.authors.len(), 1);
+    assert_eq!(store.proposals(ItemId(5))?, []);
+    // Lo que quedó anotado para reindexar se atiende al volver a escribir.
+    store.create_item(&titled("De ahora"))?;
+    assert_eq!(store.search("quispe", 10)?.len(), 1);
     Ok(())
 }
 

@@ -1,4 +1,6 @@
-use kento_core::{AddFile, FileId, ItemId, NewFile, Store, StoreError, SyncStatus};
+use kento_core::{
+    AddEntry, AddFile, FileId, ItemFilter, ItemId, NewEntry, NewFile, Store, StoreError, SyncStatus,
+};
 
 use crate::{OnDisk, TestResult, attach, pdf, titled};
 
@@ -48,6 +50,29 @@ fn the_same_content_is_never_stored_twice() -> TestResult {
     }
     assert_eq!(store.item(first)?.ok_or("falta")?.files.len(), 1);
     assert_eq!(store.item(second)?.ok_or("falta")?.files.len(), 0);
+    Ok(())
+}
+
+/// Dos procesos pueden añadir el mismo PDF a la vez: el segundo no debe dejar un item
+/// vacío ni fallar.
+#[test]
+fn adding_an_entry_twice_changes_nothing() -> TestResult {
+    let mut store = Store::open_in_memory()?;
+    let (data, file) = (titled("a"), pdf(1)?);
+    let entry = NewEntry {
+        data: &data,
+        file: &file,
+        text: "texto",
+        proposals: &[],
+    };
+    let AddEntry::Added { item, file } = store.add_entry(entry)? else {
+        return Err("no se añadió".into());
+    };
+    let AddEntry::Duplicate(existing) = store.add_entry(entry)? else {
+        return Err("se duplicó".into());
+    };
+    assert_eq!((existing.item_id, existing.id), (item, file));
+    assert_eq!(store.list_items(&ItemFilter::default())?.len(), 1);
     Ok(())
 }
 

@@ -11,6 +11,7 @@ mod file;
 mod identifiers;
 mod item;
 mod label;
+mod proposal;
 
 pub use canonical_key::canonical_key;
 pub(crate) use contributor::Role;
@@ -20,6 +21,7 @@ pub use file::{FileRecord, InvalidPath, InvalidSha256, LibraryPath, NewFile, Sha
 pub use identifiers::{ArxivId, Doi, Handle, InvalidIdentifier, Isbn, Issn};
 pub use item::{Item, ItemData, ItemSummary, ItemType, ReviewStatus};
 pub use label::{Collection, Tag};
+pub use proposal::{Proposal, Source};
 
 /// Claves primarias. Cada tabla tiene su tipo para no confundir unas con otras.
 macro_rules! row_ids {
@@ -42,9 +44,9 @@ row_ids!(ItemId, FileId, CollectionId, TagId);
 macro_rules! text_enum {
     ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal),+ $(,)? }) => {
         $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
         pub enum $name {
-            $($variant),+
+            $(#[serde(rename = $text)] $variant),+
         }
 
         impl $name {

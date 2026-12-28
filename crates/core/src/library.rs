@@ -1,0 +1,245 @@
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    num::NonZeroU64,
+    path::{Path, PathBuf},
+};
+
+use sha2::{Digest, Sha256 as Hasher};
+use tempfile::NamedTempFile;
+
+use crate::{
+    domain::{FileId, FileRecord, ItemId, LibraryPath, NewFile, Proposal, Sha256},
+    extract::{Extraction, Extractor, ExtractorError},
+    store::{AddEntry, NewEntry, Store, StoreError},
+};
+
+/// Carpeta de los PDF dentro de la biblioteca.
+const FILES: &str = "files";
+
+/// Una biblioteca en disco: una carpeta con la base y las copias de los PDF.
+#[derive(Debug)]
+pub struct Library {
+    root: PathBuf,
+    store: Store,
+}
+
+/// Resultado de [`Library::ingest`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ingested {
+    Added {
+        item: ItemId,
+        file: FileId,
+        /// Lo que no salió bien al extraer, para mostrarlo.
+        warnings: Vec<String>,
+    },
+    /// Ese mismo PDF ya estaba. No se tocó nada.
+    Duplicate(FileRecord),
+}
+
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum LibraryError {
+    #[error("no se pudo leer «{}»", path.display())]
+    Read { path: PathBuf, source: io::Error },
+    #[error("no se pudo escribir en «{}»", path.display())]
+    Write { path: PathBuf, source: io::Error },
+    #[error("«{}» no es un PDF", .0.display())]
+    NotAPdf(PathBuf),
+    #[error("«{}» cambió mientras se leía", .0.display())]
+    Changed(PathBuf),
+    #[error("no se pudo extraer la metadata")]
+    Extract(#[source] ExtractorError),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+}
+
+impl Library {
+    /// Abre la biblioteca de esa carpeta, o la crea si no existe.
+    pub fn open(root: &Path) -> Result<Self, LibraryError> {
+        let files = root.join(FILES);
+        fs::create_dir_all(&files).map_err(|source| LibraryError::Write {
+            path: files,
+            source,
+        })?;
+        Ok(Self {
+            store: Store::open(&root.join("kento.db"))?,
+            root: root.to_owned(),
+        })
+    }
+
+    pub const fn store(&self) -> &Store {
+        &self.store
+    }
+
+    pub const fn store_mut(&mut self) -> &mut Store {
+        &mut self.store
+    }
+
+    /// Dónde está un archivo de la biblioteca en este equipo.
+    pub fn path_of(&self, file: &LibraryPath) -> PathBuf {
+        self.root.join(file.as_str())
+    }
+
+    /// Copia un PDF a la biblioteca y crea su item, como borrador, con lo que
+    /// averigüe `extractor`. El original no se toca.
+    pub fn ingest(
+        &mut self,
+        pdf: &Path,
+        extractor: &dyn Extractor,
+    ) -> Result<Ingested, LibraryError> {
+        let fingerprint = fingerprint(pdf, |_| Ok(()))?;
+        if let Some(existing) = self.store.file_by_sha256(fingerprint.sha256)? {
+            return Ok(Ingested::Duplicate(existing));
+        }
+
+        // Se extrae de la copia, que ya no puede cambiar. Si algo falla antes de
+        // darle su sitio definitivo, el archivo temporal se borra solo.
+        let copy = self.copy(pdf, fingerprint)?;
+        let Extraction {
+            proposals,
+            text,
+            warnings,
+        } = extractor
+            .extract(copy.path())
+            .map_err(LibraryError::Extract)?;
+
+        let file = NewFile {
+            sha256: fingerprint.sha256,
+            size_bytes: fingerprint.size_bytes,
+            relative_path: self.place(copy, fingerprint.sha256)?,
+            original_name: pdf
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        };
+        let added = self.store.add_entry(NewEntry {
+            data: &Proposal::merge(&proposals),
+            file: &file,
+            text: &text,
+            proposals: &proposals,
+        })?;
+        Ok(match added {
+            AddEntry::Added { item, file } => Ingested::Added {
+                item,
+                file,
+                warnings,
+            },
+            // Otro proceso lo añadió entretanto. Su copia y la nuestra son la misma.
+            AddEntry::Duplicate(existing) => Ingested::Duplicate(existing),
+        })
+    }
+
+    /// Copia el PDF a un archivo temporal de la biblioteca y comprueba que sigue
+    /// siendo el que se leyó: podría estar aún descargándose.
+    fn copy(&self, pdf: &Path, expected: Fingerprint) -> Result<NamedTempFile, LibraryError> {
+        let folder = self.root.join(FILES);
+        let failed = |source| LibraryError::Write {
+            path: folder.clone(),
+            source,
+        };
+        let mut copy = tempfile::Builder::new()
+            .suffix(".pdf")
+            .tempfile_in(&folder)
+            .map_err(failed)?;
+        let copied = fingerprint(pdf, |bytes| copy.write_all(bytes).map_err(failed))?;
+        if copied != expected {
+            return Err(LibraryError::Changed(pdf.to_owned()));
+        }
+        copy.as_file().sync_all().map_err(failed)?;
+        Ok(copy)
+    }
+
+    /// Da a la copia su sitio definitivo, con un nombre sacado del contenido.
+    fn place(&self, copy: NamedTempFile, sha256: Sha256) -> Result<LibraryPath, LibraryError> {
+        let hex = sha256.to_string();
+        let mut name = format!("{hex}.pdf");
+        let mut attempt = 1;
+        loop {
+            let place = LibraryPath::from_checked(format!("{FILES}/{}/{name}", &hex[..2]));
+            let path = self.path_of(&place);
+            // Un archivo que quedó sin registrar sirve si es el mismo. Si no, puede
+            // ser una copia que alguien anotó: jamás se sobrescribe.
+            if path.exists() {
+                if fingerprint(&path, |_| Ok(()))?.sha256 == sha256 {
+                    return Ok(place);
+                }
+                attempt += 1;
+                name = format!("{hex}-{attempt}.pdf");
+                continue;
+            }
+            let failed = |source| LibraryError::Write {
+                path: path.clone(),
+                source,
+            };
+            if let Some(folder) = path.parent() {
+                fs::create_dir_all(folder).map_err(failed)?;
+            }
+            copy.persist(&path).map_err(|error| failed(error.error))?;
+            return Ok(place);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Fingerprint {
+    sha256: Sha256,
+    size_bytes: NonZeroU64,
+}
+
+/// Recorre el PDF una vez: calcula su huella mientras pasa cada trozo a `sink`.
+fn fingerprint(
+    pdf: &Path,
+    mut sink: impl FnMut(&[u8]) -> Result<(), LibraryError>,
+) -> Result<Fingerprint, LibraryError> {
+    let failed = |source| LibraryError::Read {
+        path: pdf.to_owned(),
+        source,
+    };
+    let mut file = File::open(pdf).map_err(failed)?;
+    let mut hasher = Hasher::new();
+    let mut size = 0;
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        let read = match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => &buffer[..read],
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(failed(error)),
+        };
+        // La marca puede venir tras unos bytes de basura, pero en el primer KB.
+        let start = &read[..read.len().min(1024)];
+        if size == 0 && !start.windows(5).any(|bytes| bytes == b"%PDF-") {
+            break;
+        }
+        hasher.update(read);
+        sink(read)?;
+        size += read.len() as u64;
+    }
+    Ok(Fingerprint {
+        sha256: Sha256::from_bytes(hasher.finalize().into()),
+        size_bytes: NonZeroU64::new(size).ok_or_else(|| LibraryError::NotAPdf(pdf.to_owned()))?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{error::Error, fs};
+
+    use super::{Library, LibraryError, fingerprint};
+
+    #[test]
+    fn a_pdf_that_changes_while_being_read_is_not_accepted() -> Result<(), Box<dyn Error>> {
+        let folder = tempfile::tempdir()?;
+        let library = Library::open(&folder.path().join("biblioteca"))?;
+        let pdf = folder.path().join("a.pdf");
+        fs::write(&pdf, "%PDF-1.4 a medio descargar")?;
+        let before = fingerprint(&pdf, |_| Ok(()))?;
+        fs::write(&pdf, "%PDF-1.4 a medio descargar y el resto")?;
+        assert!(matches!(
+            library.copy(&pdf, before),
+            Err(LibraryError::Changed(path)) if path == pdf
+        ));
+        Ok(())
+    }
+}

@@ -1,9 +1,11 @@
 //! La base SQLite de la biblioteca.
 
+mod entry;
 mod error;
 mod files;
 mod items;
 mod labels;
+mod proposals;
 mod search;
 mod sql_types;
 
@@ -11,6 +13,7 @@ use std::{path::Path, time::Duration};
 
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 
+pub use entry::{AddEntry, NewEntry};
 pub use error::StoreError;
 pub use files::AddFile;
 pub use items::ItemFilter;
@@ -18,7 +21,10 @@ pub use search::{SearchHit, SnippetPart};
 
 /// En orden de aplicación. Una migración publicada ya no se edita: los cambios
 /// van en otra nueva.
-const MIGRATIONS: &[&str] = &[include_str!("../../migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../../migrations/0001_init.sql"),
+    include_str!("../../migrations/0002_proposals.sql"),
+];
 
 /// La biblioteca: items, archivos, colecciones, etiquetas y búsqueda.
 #[derive(Debug)]
@@ -97,7 +103,7 @@ mod tests {
     use std::error::Error;
 
     use super::Store;
-    use crate::domain::{ItemType, ReviewStatus, Role, SyncStatus};
+    use crate::domain::{ItemType, ReviewStatus, Role, Source, SyncStatus};
 
     /// Las listas cerradas están escritas dos veces, en los enums y en los CHECK.
     #[test]
@@ -130,6 +136,8 @@ mod tests {
         assert_eq!(allowed("authors", "authors_role")?, roles);
         let sync: Vec<_> = SyncStatus::ALL.iter().map(|v| v.as_str()).collect();
         assert_eq!(allowed("files", "files_sync_status")?, sync);
+        let sources: Vec<_> = Source::ALL.iter().map(|v| v.as_str()).collect();
+        assert_eq!(allowed("proposals", "proposals_source")?, sources);
         Ok(())
     }
 }

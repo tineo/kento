@@ -18,15 +18,7 @@ pub struct ItemFilter {
 impl Store {
     /// Crea un item como borrador, pendiente de revisión.
     pub fn create_item(&mut self, data: &ItemData) -> Result<ItemId, StoreError> {
-        self.write(|tx| {
-            tx.execute(
-                "INSERT INTO items (item_type) VALUES (?1)",
-                [data.item_type],
-            )?;
-            let id = ItemId(tx.last_insert_rowid());
-            save(tx, id, data)?;
-            Ok(id)
-        })
+        self.write(|tx| create(tx, data))
     }
 
     pub fn item(&self, id: ItemId) -> Result<Option<Item>, StoreError> {
@@ -94,6 +86,16 @@ impl Store {
             Ok(())
         })
     }
+}
+
+pub(super) fn create(tx: &Transaction<'_>, data: &ItemData) -> Result<ItemId, StoreError> {
+    tx.execute(
+        "INSERT INTO items (item_type) VALUES (?1)",
+        [data.item_type],
+    )?;
+    let id = ItemId(tx.last_insert_rowid());
+    save(tx, id, data)?;
+    Ok(id)
 }
 
 pub(super) fn require(conn: &Connection, id: ItemId) -> Result<(), StoreError> {

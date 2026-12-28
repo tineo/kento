@@ -1,7 +1,8 @@
 //! Núcleo de Kento: el modelo de la biblioteca y su base SQLite local.
 //!
-//! [`Store`] es la única vía de acceso a la base. Aquí no hay red ni lectura de
-//! PDF; de eso se encargan otros crates, que dependen de este.
+//! [`Library`] es una biblioteca en disco: la base más las copias de los PDF. Aquí
+//! no hay red ni lectura de PDF; de eso se encarga quien implementa [`Extractor`].
+//! [`Store`] es la única vía de acceso a la base:
 //!
 //! ```
 //! use kento_core::{Contributor, ItemData, ItemType, Store};
@@ -21,12 +22,18 @@
 //! ```
 
 mod domain;
+mod extract;
+mod library;
 mod store;
 
 pub use domain::{
     ArxivId, BlankName, Collection, CollectionId, Contributor, Doi, FileId, FileRecord, Handle,
     InvalidDate, InvalidIdentifier, InvalidPath, InvalidSha256, Isbn, Issn, Item, ItemData, ItemId,
-    ItemSummary, ItemType, LibraryPath, NewFile, PartialDate, ReviewStatus, Sha256, SyncStatus,
-    Tag, TagId, canonical_key,
+    ItemSummary, ItemType, LibraryPath, NewFile, PartialDate, Proposal, ReviewStatus, Sha256,
+    Source, SyncStatus, Tag, TagId, canonical_key,
 };
-pub use store::{AddFile, ItemFilter, SearchHit, SnippetPart, Store, StoreError};
+pub use extract::{Extraction, Extractor, ExtractorError};
+pub use library::{Ingested, Library, LibraryError};
+pub use store::{
+    AddEntry, AddFile, ItemFilter, NewEntry, SearchHit, SnippetPart, Store, StoreError,
+};

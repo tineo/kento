@@ -1,4 +1,4 @@
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use super::{Store, StoreError, items};
 use crate::domain::{FileId, FileRecord, ItemId, NewFile, Sha256};
@@ -20,22 +20,16 @@ impl Store {
     pub fn add_file(&mut self, item: ItemId, file: &NewFile) -> Result<AddFile, StoreError> {
         self.write(|tx| {
             items::require(tx, item)?;
-            if let Some(existing) = with_content(tx, file.sha256)? {
-                return Ok(AddFile::Duplicate(existing));
-            }
-            tx.execute(
-                "INSERT INTO files (item_id, sha256, size_bytes, relative_path, original_name)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    item,
-                    file.sha256,
-                    file.size_bytes,
-                    file.relative_path,
-                    file.original_name
-                ],
-            )?;
-            Ok(AddFile::Added(FileId(tx.last_insert_rowid())))
+            Ok(match with_content(tx, file.sha256)? {
+                Some(existing) => AddFile::Duplicate(existing),
+                None => AddFile::Added(insert(tx, item, file)?),
+            })
         })
+    }
+
+    /// El archivo con ese contenido, si ya está en la biblioteca.
+    pub fn file_by_sha256(&self, sha256: Sha256) -> Result<Option<FileRecord>, StoreError> {
+        Ok(with_content(&self.conn, sha256)?)
     }
 
     /// Guarda el texto extraído del PDF, que es lo que se busca además de la
@@ -43,12 +37,7 @@ impl Store {
     pub fn set_file_text(&mut self, file: FileId, text: &str) -> Result<(), StoreError> {
         self.write(|tx| {
             require(tx, file)?;
-            tx.execute(
-                "INSERT INTO file_texts (file_id, content) VALUES (?1, ?2)
-                 ON CONFLICT (file_id) DO UPDATE SET content = excluded.content",
-                params![file, text],
-            )?;
-            Ok(())
+            Ok(set_text(tx, file, text)?)
         })
     }
 
@@ -69,7 +58,38 @@ fn require(conn: &Connection, id: FileId) -> Result<FileRecord, StoreError> {
         .ok_or(StoreError::FileNotFound(id))
 }
 
-fn with_content(conn: &Connection, sha256: Sha256) -> rusqlite::Result<Option<FileRecord>> {
+pub(super) fn insert(
+    tx: &Transaction<'_>,
+    item: ItemId,
+    file: &NewFile,
+) -> rusqlite::Result<FileId> {
+    tx.execute(
+        "INSERT INTO files (item_id, sha256, size_bytes, relative_path, original_name)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            item,
+            file.sha256,
+            file.size_bytes,
+            file.relative_path,
+            file.original_name
+        ],
+    )?;
+    Ok(FileId(tx.last_insert_rowid()))
+}
+
+pub(super) fn set_text(tx: &Transaction<'_>, file: FileId, text: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO file_texts (file_id, content) VALUES (?1, ?2)
+         ON CONFLICT (file_id) DO UPDATE SET content = excluded.content",
+        params![file, text],
+    )?;
+    Ok(())
+}
+
+pub(super) fn with_content(
+    conn: &Connection,
+    sha256: Sha256,
+) -> rusqlite::Result<Option<FileRecord>> {
     conn.query_row(
         "SELECT * FROM files WHERE sha256 = ?1",
         [sha256],

@@ -1,5 +1,8 @@
+type Parts = (u16, Option<u8>, Option<u8>);
+
 /// Fecha de publicación con la precisión que se conozca: año, mes o día.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(into = "Parts", try_from = "Parts")]
 pub struct PartialDate {
     year: u16,
     month: Option<u8>,
@@ -41,6 +44,20 @@ impl PartialDate {
 
     pub const fn day(self) -> Option<u8> {
         self.day
+    }
+}
+
+impl From<PartialDate> for Parts {
+    fn from(date: PartialDate) -> Self {
+        (date.year, date.month, date.day)
+    }
+}
+
+impl TryFrom<Parts> for PartialDate {
+    type Error = InvalidDate;
+
+    fn try_from((year, month, day): Parts) -> Result<Self, Self::Error> {
+        Self::new(year, month, day)
     }
 }
 
