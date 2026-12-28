@@ -1,5 +1,5 @@
 #!/bin/sh
-# Instala la última versión de Kento en Linux:
+# Instala la última versión de Kento en Linux, o en un Mac con Apple Silicon:
 #
 #   curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
 #
@@ -11,12 +11,16 @@ repository=tineo/kento
 
 main() {
     folder=${KENTO_BIN:-$HOME/.local/bin}
+    sums=SHA256SUMS
+    poppler="sudo apt install poppler-utils     (en Ubuntu y Debian)"
     case "$(uname -s) $(uname -m)" in
-        Darwin*)
-            echo "Todavía no hay un paquete para Mac. Con Rust instalado, esto lo compila:" >&2
-            echo "  cargo install --locked --git https://github.com/$repository kento" >&2
-            exit 1
+        "Darwin arm64")
+            package=kento-macos-arm64.tar.gz
+            # El paquete para Mac se añade aparte, y trae su propia suma.
+            sums=$package.sha256
+            poppler="brew install poppler"
             ;;
+        Darwin*) compile "No hay un paquete para Mac con Intel." ;;
         "Linux x86_64") package=kento-linux-x86_64.tar.gz ;;
         "Linux aarch64" | "Linux arm64") package=kento-linux-arm64.tar.gz ;;
         *)
@@ -29,9 +33,14 @@ main() {
     trap 'rm -rf "$temporary"' EXIT
     release=https://github.com/$repository/releases/latest/download
     echo "Descargando $package…"
-    curl -fsSL -o "$temporary/$package" "$release/$package"
-    curl -fsSL -o "$temporary/SHA256SUMS" "$release/SHA256SUMS"
-    (cd "$temporary" && grep " $package\$" SHA256SUMS | sha256sum -c - > /dev/null) || {
+    curl -fsSL -o "$temporary/$package" "$release/$package" || {
+        failure=$?
+        # Con 22, GitHub contestó que no existe. Lo demás son problemas de conexión.
+        [ "$failure $(uname -s)" = "22 Darwin" ] || exit "$failure"
+        compile "El paquete para Mac de la última versión todavía no está."
+    }
+    curl -fsSL -o "$temporary/$sums" "$release/$sums"
+    (cd "$temporary" && grep " $package\$" "$sums" | check > /dev/null) || {
         echo "Lo descargado no es lo que se publicó. No se ha instalado nada." >&2
         exit 1
     }
@@ -55,11 +64,36 @@ main() {
             echo "  echo 'export PATH=\"$folder:\$PATH\"' >> $startup"
             ;;
     esac
+    # Quien lo compiló antes con cargo tiene otro, que puede ir delante.
+    other=$(command -v kento || true)
+    if [ -n "$other" ] && [ "$other" != "$folder/kento" ]; then
+        echo
+        echo "Ojo: ya tenías otro Kento, y al escribir «kento» se usa ese: $other"
+        case "$other" in
+            */.cargo/bin/kento) echo "Para quitarlo: cargo uninstall kento" ;;
+        esac
+    fi
     if ! command -v pdftotext > /dev/null; then
         echo
-        echo "Falta Poppler, que es lo que lee los PDF. En Ubuntu y Debian:"
-        echo "  sudo apt install poppler-utils"
+        echo "Falta Poppler, que es lo que lee los PDF:"
+        echo "  $poppler"
     fi
+}
+
+check() {
+    # macOS no siempre trae sha256sum.
+    if command -v sha256sum > /dev/null; then
+        sha256sum -c -
+    else
+        shasum -a 256 -c -
+    fi
+}
+
+# Dice por qué no hay paquete y cómo compilarlo, y termina.
+compile() {
+    echo "$1 Con Rust instalado (https://rustup.rs), esto lo compila en un par de minutos:" >&2
+    echo "  cargo install --locked --git https://github.com/$repository kento" >&2
+    exit 1
 }
 
 # En la última línea: si la descarga del script se corta, no se ejecuta nada.

@@ -178,6 +178,9 @@ Para hacer una copia sin Google Drive, cierra Kento y copia la carpeta entera.
 **«Falta pdftotext».** Es parte de Poppler: `sudo apt install poppler-utils` en Ubuntu y Debian,
 o `brew install poppler` en Mac.
 
+**macOS no deja abrir Kento.** Pasa si bajas el paquete con el navegador, porque no lleva la firma
+de una cuenta de Apple. Con [la orden de instalación](../README.md#instalar) no hay problema.
+
 **«El PDF no tiene texto: puede que esté escaneado».** Kento lee texto, no imágenes. Puedes
 escribir los datos a mano, o pasarle antes un reconocimiento de texto, por ejemplo con
 [OCRmyPDF](https://ocrmypdf.readthedocs.io), añadir el archivo resultante y borrar la obra que

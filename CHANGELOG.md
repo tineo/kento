@@ -17,13 +17,13 @@ Sirve para LaTeX, Pandoc, Zotero y Mendeley. Cómo se usa, paso a paso:
 
 ### Instalar o actualizar
 
-En Linux (x86_64 y ARM):
+En Linux (x86_64 y ARM) y en Mac con Apple Silicon (M1 o posterior):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
 ```
 
-En Mac falta el paquete, pero se compila en un par de minutos con [Rust](https://rustup.rs):
+En un Mac con Intel se compila en un par de minutos con [Rust](https://rustup.rs):
 
 ```sh
 cargo install --locked --git https://github.com/tineo/kento kento

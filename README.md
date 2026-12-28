@@ -11,13 +11,14 @@ nunca el archivo.
 
 ## Instalar
 
-En Linux (x86_64 y ARM):
+En Linux (x86_64 y ARM) y en Mac con Apple Silicon (M1 o posterior):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
 ```
 
-En Mac todavía no hay un paquete, pero se compila en un par de minutos con
+El paquete para Mac sale un poco después que los de Linux: si todavía no está, el instalador lo
+dice. Mientras tanto, o en un Mac con Intel, se compila en un par de minutos con
 [Rust](https://rustup.rs):
 
 ```sh

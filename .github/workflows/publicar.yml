@@ -4,8 +4,7 @@
 # workflow». A mano, en `main` publica la versión que diga Cargo.toml; en otra rama solo
 # compila.
 #
-# Falta el paquete para Mac con Apple Silicon: GitHub tiene pocos equipos de esos y el trabajo
-# se quedaba en cola sin arrancar.
+# El paquete para Mac va aparte, en «Paquete para Mac», que se lanza desde aquí al terminar.
 name: Publicar versión
 
 on:
@@ -78,6 +77,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write # para lanzar el de Mac
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -100,3 +100,10 @@ jobs:
           (cd paquetes && sha256sum kento-*.tar.gz | tee SHA256SUMS)
           gh release create "v$version" --target "$GITHUB_SHA" --title "Kento $version" \
             --notes-file notas.md paquetes/*
+          echo "version=$version" >> "$GITHUB_ENV"
+      # Si no se puede, la versión de Linux ya está publicada, y el de Mac se lanza a mano.
+      - name: Intentar el paquete para Mac
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run mac.yml --ref main --field version="$version"

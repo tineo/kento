@@ -1,15 +1,23 @@
-# Ensayo en una rama: compila y comprueba el paquete en un Mac de verdad, sin publicar nada.
+# Intenta compilar `kento` para los Mac con Apple Silicon (M1 o posterior), y añade el paquete a
+# una versión ya publicada.
+#
+# «Publicar versión» lo lanza al terminar, sin esperarlo: GitHub tiene pocos equipos de esos, y
+# el trabajo puede pasar un buen rato en cola. Para repetirlo: «Run workflow», en Actions.
 name: Paquete para Mac
 
 on:
-  push:
-    branches: [mac]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: La versión, como 0.3.0. Vacía, la última publicada
+        type: string
 
 permissions:
   contents: read
 
+# Un intento nuevo sustituye al que siga en cola.
 concurrency:
-  group: ${{ github.workflow }}-ensayo
+  group: ${{ github.workflow }}-${{ inputs.version }}
   cancel-in-progress: true
 
 env:
@@ -19,16 +27,29 @@ jobs:
   compilar:
     name: Compilar para Mac con Apple Silicon
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
+    outputs:
+      etiqueta: ${{ steps.version.outputs.etiqueta }}
     steps:
+      - name: Elegir la versión
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          etiqueta=$(gh release view ${VERSION:+"v${VERSION#v}"} --json tagName --jq .tagName)
+          echo "etiqueta=$etiqueta" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.version.outputs.etiqueta }}
       - name: Preparar
         id: preparar
         run: |
-          sw_vers; uname -m; sysctl -n machdep.cpu.brand_string
           rustup toolchain install stable --profile minimal
           rustup default stable
           echo "rust=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      # Las dependencias son casi todo lo que hay que compilar, y rara vez cambian.
       - uses: actions/cache@v5
         with:
           path: |
@@ -39,12 +60,14 @@ jobs:
           restore-keys: macos-arm64-${{ steps.preparar.outputs.rust }}-
       - name: Compilar y empaquetar
         env:
-          # Para que sirva también en Mac sin actualizar, desde macOS 11.
+          # Para que sirva también en los Mac sin actualizar.
           MACOSX_DEPLOYMENT_TARGET: "11.0"
         run: |
-          cargo build --release --locked --package kento --target aarch64-apple-darwin
+          # Con el destino escrito, nunca saldría un programa para Intel.
+          destino=aarch64-apple-darwin
+          cargo build --release --locked --package kento --target "$destino"
           mkdir paquete
-          cp target/aarch64-apple-darwin/release/kento LICENSE README.md paquete/
+          cp "target/$destino/release/kento" LICENSE README.md paquete/
           paquete/kento --version
           tar -czf kento-macos-arm64.tar.gz -C paquete kento LICENSE README.md
       - uses: actions/upload-artifact@v7
@@ -52,35 +75,23 @@ jobs:
           name: kento-macos-arm64
           path: kento-macos-arm64.tar.gz
           if-no-files-found: error
-      - name: Mirar el programa
+
+  publicar:
+    name: Añadirlo a la versión
+    needs: compilar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: kento-macos-arm64
+      - name: Añadir
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ETIQUETA: ${{ needs.compilar.outputs.etiqueta }}
         run: |
-          file paquete/kento; ls -l paquete/kento kento-macos-arm64.tar.gz
-          otool -L paquete/kento; vtool -show-build paquete/kento; codesign -dv paquete/kento
-      - name: Usarlo
-        run: |
-          brew install --quiet poppler
-          python3 - <<'PY'
-          def pdf(lines):
-              text = "BT /F1 14 Tf 72 760 Td 20 TL " + " ".join(f"({l}) Tj T*" for l in lines) + " ET"
-              objects = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
-                         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-                         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
-                         f"<< /Length {len(text)} >>\nstream\n{text}\nendstream"]
-              out, offsets = "%PDF-1.4\n", []
-              for n, o in enumerate(objects, 1):
-                  offsets.append(len(out)); out += f"{n} 0 obj\n{o}\nendobj\n"
-              xref = len(out)
-              out += f"xref\n0 {len(objects)+1}\n0000000000 65535 f \n" + "".join(f"{o:010} 00000 n \n" for o in offsets)
-              return out + f"trailer << /Size {len(objects)+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF"
-          open("tesis.pdf", "w", encoding="latin-1").write(pdf(["UNIVERSIDAD NACIONAL MAYOR DE SAN MARCOS", "Calidad del agua en la cuenca del Rimac", "TESIS", "Para optar el Titulo Profesional de Ingeniero de Sistemas", "AUTOR", "Jose Quispe Mamani", "Lima, Peru", "2021"]))
-          PY
-          export KENTO_LIBRARY="$PWD/Biblioteca prueba"
-          paquete/kento add tesis.pdf; paquete/kento list; paquete/kento export
-          paquete/kento ui > ui.txt 2>&1 & sleep 3
-          url=$(grep -o 'http://[^ ]*' ui.txt); base=$(echo "$url" | cut -d/ -f1-3)
-          curl -s -c jar -o /dev/null -w 'entrar: %{http_code}\n' "$url"
-          curl -s -b jar -w '\nobras: %{http_code}\n' "$base/api/works"
-          curl -s -b jar -o /dev/null -w 'PDF: %{http_code} %{content_type}\n' "$base/files/1"
-          kill -INT %1; wait %1; echo "cerrar con Ctrl-C: $?"
-      - name: Pasar las pruebas
-        run: cargo test --workspace --locked --target aarch64-apple-darwin 2>&1 | grep -E '^test result|panicked|FAILED|^error|left:|right:' -A6
+          # Con su propia suma, para no tocar lo que ya está publicado.
+          sha256sum kento-macos-arm64.tar.gz | tee kento-macos-arm64.tar.gz.sha256
+          gh release upload "$ETIQUETA" kento-macos-arm64.tar.gz* --clobber
