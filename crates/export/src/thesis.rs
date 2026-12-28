@@ -35,7 +35,12 @@ pub(crate) fn level(data: &ItemData) -> Level {
 
 /// Cómo se llama en una bibliografía, en el idioma de la tesis.
 pub(crate) fn name(data: &ItemData) -> &'static str {
-    match (language(data), level(data)) {
+    name_in(language(data), level(data))
+}
+
+/// Cómo se llama en ese idioma, o en español.
+pub(crate) fn name_in(language: Option<&str>, level: Level) -> &'static str {
+    match (language, level) {
         (Some("en"), Level::Undergraduate) => "Bachelor's thesis",
         (Some("en"), Level::Master) => "Master's thesis",
         (Some("en"), Level::Doctorate) => "Doctoral dissertation",

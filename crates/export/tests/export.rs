@@ -1,10 +1,10 @@
 //! Lo que se exporta de una biblioteca.
 
-use std::error::Error;
+use std::{error::Error, num::NonZeroU64};
 
 use kento_core::{
-    ArxivId, Contributor, Doi, Handle, Isbn, Issn, ItemData, ItemId, ItemType, PartialDate, Store,
-    StoreError,
+    ArxivId, Contributor, Doi, Handle, Isbn, Issn, ItemData, ItemId, ItemType, LibraryPath,
+    NewFile, PartialDate, Sha256, Store, StoreError,
 };
 use kento_export::{Exported, Format, export};
 use serde_json::{Value, json};
@@ -262,5 +262,78 @@ fn repeated_keys_are_numbered_in_the_whole_library() -> TestResult {
     assert_eq!(export(&store, &[], Format::CslJson)?.text, "[]\n");
     let missing = export(&store, &[ItemId(9)], Format::Bibtex);
     assert!(matches!(missing, Err(StoreError::ItemNotFound(ItemId(9)))));
+    Ok(())
+}
+
+/// Lo que necesita el panel de Google Docs para citar cada obra.
+#[test]
+fn apa_has_the_citation_and_the_reference_already_written() -> TestResult {
+    let mut messy = article()?;
+    messy.title = text("Un título\n partido");
+    messy.doi = None;
+    messy.repository_url = None;
+    let (mut store, ids) = library(&[preprint()?, thesis()?, messy])?;
+    // El PDF dice qué obra es, aunque cambie de biblioteca o se una con otra.
+    let sha256 = |digit: &str| Sha256::parse(&digit.repeat(64));
+    for (item, digit) in [(ids[1], "a"), (ids[1], "b"), (ids[0], "c")] {
+        store.add_file(
+            item,
+            &NewFile {
+                sha256: sha256(digit)?,
+                size_bytes: NonZeroU64::MIN,
+                relative_path: LibraryPath::parse(&format!("{digit}.pdf"))?,
+                original_name: format!("{digit}.pdf"),
+            },
+        )?;
+    }
+    store.confirm_item(ids[1])?;
+    let exported = export(&store, &ids, Format::Apa)?;
+    assert_eq!(exported.unsplit, [ids[2]]);
+    let all: Value = serde_json::from_str(&exported.text)?;
+    assert_eq!(all["kento"], 1);
+    let [messy, thesis, preprint] = &all["works"].as_array().ok_or("sin obras")?[..] else {
+        return Err("no son tres".into());
+    };
+    let code = |digit: &str| digit.repeat(12);
+    assert_eq!(
+        *thesis,
+        json!({
+            "codes": [code("a"), code("b")],
+            "title": "Implementación de un sistema web en una empresa de Lima",
+            "kind": "tesis",
+            "draft": false,
+            "order": "quispetineo c a\t2021\timplementaciondeunsistemawebenunaempresadelima",
+            "lead": "quispetineo", "initials": "C. A.",
+            "year": "2021",
+            "names": ["Quispe Tineo"], "first": null,
+            "link": "https://cybertesis.unmsm.edu.pe/handle/20.500.12672/17777",
+            "apa7": [
+                ["Quispe Tineo, C. A. (", ""], ["2021", "y"], ["). ", ""],
+                ["Implementación de un sistema web en una empresa de Lima", "it"],
+                [" [Tesis de pregrado, Universidad Nacional Mayor de San Marcos]. ", ""],
+                ["https://cybertesis.unmsm.edu.pe/handle/20.500.12672/17777", "u"],
+            ],
+            "apa6": [
+                ["Quispe Tineo, C. A. (", ""], ["2021", "y"], ["). ", ""],
+                ["Implementación de un sistema web en una empresa de Lima", "it"],
+                [" (Tesis de pregrado, Universidad Nacional Mayor de San Marcos). \
+                  Recuperado de ", ""],
+                ["https://cybertesis.unmsm.edu.pe/handle/20.500.12672/17777", "u"],
+            ],
+        })
+    );
+    // Un salto de línea dentro de un título partiría el párrafo donde se escriba.
+    assert_eq!(messy["title"], "Un título partido");
+    assert_eq!(messy["apa7"][3], json!(["Un título partido", "t"]));
+    assert_eq!(
+        messy["names"],
+        json!(["Paz Soto y Organización Mundial de la Salud"])
+    );
+    assert_eq!(
+        (&messy["link"], &messy["draft"]),
+        (&Value::Null, &json!(true))
+    );
+    assert_eq!(preprint["names"], json!(["Vaswani"]));
+    assert_eq!(preprint["codes"], json!([code("c")]));
     Ok(())
 }

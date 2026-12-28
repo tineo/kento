@@ -11,7 +11,8 @@ pub(crate) fn document(references: &[Reference]) -> String {
     format!("{:#}\n", Value::from(items))
 }
 
-fn item(Reference { key, data }: &Reference) -> Value {
+fn item(Reference { key, item }: &Reference) -> Value {
+    let data = &item.data;
     let is_thesis = data.item_type == ItemType::Thesis;
     let arxiv = data.arxiv_id.as_ref();
     let publisher = match data.item_type {

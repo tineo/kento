@@ -2,6 +2,7 @@
 //! gestores.
 
 mod accents;
+mod apa;
 mod bibtex;
 mod csl;
 mod key;
@@ -10,7 +11,7 @@ mod title;
 
 use std::{borrow::Cow, collections::BTreeSet};
 
-use kento_core::{Contributor, ItemData, ItemId, Store, StoreError};
+use kento_core::{Contributor, Item, ItemData, ItemId, Store, StoreError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
@@ -18,6 +19,9 @@ pub enum Format {
     Bibtex,
     /// Para Pandoc, Zotero y los demás programas que citan con estilos CSL.
     CslJson,
+    /// Las citas y la referencia ya escritas en APA, sexta y séptima edición, en JSON. Es lo
+    /// que usa el panel de Google Docs.
+    Apa,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,11 +37,11 @@ pub struct Exported {
 /// Una obra, con la clave que la cita.
 struct Reference {
     key: String,
-    data: ItemData,
+    item: Item,
 }
 
-/// Escribe las referencias de esas obras por orden alfabético de clave, para que añadir una
-/// no cambie de sitio las demás.
+/// Escribe las referencias de esas obras por orden alfabético, para que añadir una no cambie
+/// de sitio las demás.
 pub fn export(store: &Store, items: &[ItemId], format: Format) -> Result<Exported, StoreError> {
     let mut keys = key::of_library(store)?;
     let mut references = Vec::new();
@@ -51,10 +55,7 @@ pub fn export(store: &Store, items: &[ItemId], format: Format) -> Result<Exporte
         if item.data.authors.iter().any(is_doubtful) {
             unsplit.push(id);
         }
-        references.push(Reference {
-            key,
-            data: item.data,
-        });
+        references.push(Reference { key, item });
     }
     references.sort_by(|a, b| a.key.cmp(&b.key));
     let text = match format {
@@ -63,6 +64,7 @@ pub fn export(store: &Store, items: &[ItemId], format: Format) -> Result<Exporte
             entries.join("\n")
         }
         Format::CslJson => csl::document(&references),
+        Format::Apa => apa::document(&references),
     };
     Ok(Exported {
         text,

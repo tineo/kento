@@ -1,6 +1,6 @@
 [package]
 name = "kento-export"
-description = "Las referencias de Kento en BibTeX y CSL-JSON"
+description = "Las referencias de Kento en BibTeX, CSL-JSON y APA"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 kento-core.workspace = true
+percent-encoding.workspace = true
 serde_json.workspace = true
 unicode-normalization.workspace = true
 

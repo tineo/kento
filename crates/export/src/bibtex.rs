@@ -55,7 +55,8 @@ const MONTHS: [&str; 12] = [
     "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
 ];
 
-pub(crate) fn entry(Reference { key, data }: &Reference) -> String {
+pub(crate) fn entry(Reference { key, item }: &Reference) -> String {
+    let data = &item.data;
     let braced = |text: String| format!("{{{text}}}");
     let text = |value: &Option<String>| value.as_deref().map(tex).map(braced);
     let container = text(&data.container_title);

@@ -823,6 +823,7 @@ name = "kento-export"
 version = "0.3.1"
 dependencies = [
  "kento-core",
+ "percent-encoding",
  "serde_json",
  "unicode-normalization",
 ]
