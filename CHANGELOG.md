@@ -1,5 +1,37 @@
 # Cambios
 
+## 0.3.0
+
+Exporta tus referencias a BibTeX y CSL-JSON.
+
+- **Exportar**, bajo la lista, guarda las de las obras que se ven: todas, las confirmadas o las
+  de una búsqueda. En la terminal, `kento export > referencias.bib`.
+- **Citar** copia la referencia de una obra.
+- Las tesis salen con su nombre, «Tesis de pregrado», «de maestría» o «doctoral», y su
+  universidad.
+- Avisa de las obras a las que les falta algún dato para citarlas.
+- Borra una obra con su PDF, también con `kento remove 3`.
+
+Sirve para LaTeX, Pandoc, Zotero y Mendeley. Cómo se usa, paso a paso:
+[guía de uso](https://github.com/tineo/kento/blob/main/docs/guia.md).
+
+### Instalar o actualizar
+
+En Linux (x86_64 y ARM):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
+```
+
+En Mac falta el paquete, pero se compila en un par de minutos con [Rust](https://rustup.rs):
+
+```sh
+cargo install --locked --git https://github.com/tineo/kento kento
+```
+
+Necesita Poppler: `sudo apt install poppler-utils` en Ubuntu y Debian, o `brew install poppler`
+en Mac.
+
 ## 0.2.0
 
 Interfaz gráfica: `kento ui` abre la biblioteca en el navegador.

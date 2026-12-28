@@ -6,7 +6,9 @@ Antes de empezar, [instala Kento y Poppler](../README.md#instalar).
 - [Añadir PDF](#añadir-pdf)
 - [Revisar y confirmar](#revisar-y-confirmar)
 - [Buscar](#buscar)
+- [Citar y exportar](#citar-y-exportar)
 - [Resolver posibles copias](#resolver-posibles-copias)
+- [Borrar una obra](#borrar-una-obra)
 - [Respaldar en Google Drive](#respaldar-en-google-drive)
 - [Usarlo desde la terminal](#usarlo-desde-la-terminal)
 - [Dónde queda todo](#dónde-queda-todo)
@@ -65,6 +67,38 @@ palabras, encuentra las obras que las tienen todas.
 
 La tecla `/` lleva al buscador, y las flechas recorren la lista.
 
+## Citar y exportar
+
+**Citar**, en una obra, enseña su referencia en BibTeX para copiarla. **Exportar**, debajo de la
+lista, guarda en un archivo las de todas las obras que se ven: para elegir cuáles, busca o
+filtra antes.
+
+- **BibTeX** (`kento.bib`) es para LaTeX. También lo importan Zotero y Mendeley, que sirven para
+  citar en Word.
+- **CSL-JSON** (`kento.json`) es para Pandoc.
+
+Si a alguna obra le falta un dato para citarla, o tiene nombres sin separar del apellido, Kento
+lo avisa al exportar.
+
+Con LaTeX y las normas APA, por ejemplo:
+
+```latex
+\documentclass{article}
+\usepackage[spanish]{babel}
+\usepackage{csquotes}
+\usepackage[style=apa]{biblatex}
+\addbibresource{kento.bib}
+
+\begin{document}
+El sistema redujo la rotura de existencias \parencite{quispe2021implementacion}.
+\printbibliography
+\end{document}
+```
+
+La clave de cada obra, como `quispe2021implementacion`, sale del apellido, el año y el título.
+Si corriges uno de esos datos, la clave cambia; por eso conviene confirmar las obras antes de
+citarlas.
+
 ## Resolver posibles copias
 
 A veces tienes un preprint y su versión publicada, o dos versiones de la misma tesis. Kento no
@@ -76,6 +110,11 @@ las junta por su cuenta: las reúne en **Posibles copias** para que decidas tú.
   los datos de la que elijas y solo rellena los que le falten con los de la otra. No se puede
   deshacer.
 - **Son obras distintas** hace que no se vuelva a avisar de esa pareja.
+
+## Borrar una obra
+
+**Borrar esta obra**, al final de sus datos, la quita de la biblioteca con su PDF. El archivo que
+añadiste no se toca y, si estaba en Google Drive, allí se queda. No se puede deshacer.
 
 ## Respaldar en Google Drive
 
@@ -110,9 +149,13 @@ Todo lo anterior se puede hacer sin el navegador. El número de cada obra sale e
 | `kento use 3 titulo pdf` | Usar lo que dice otra fuente |
 | `kento confirm 3` | Dar por buenos sus datos (`reopen` lo deshace) |
 | `kento refresh 3` | Volver a preguntar a los servicios |
+| `kento export > referencias.bib` | Exportar todas las referencias en BibTeX |
+| `kento export --confirmed > referencias.bib` | Solo las confirmadas |
+| `kento export 3 5 --csl > referencias.json` | Solo esas, en CSL-JSON |
 | `kento duplicates` | Ver las posibles copias |
 | `kento merge 3 5` | Unir dos obras: se queda la primera |
 | `kento distinct 3 5` | Anotar que son distintas |
+| `kento remove 3` | Borrar una obra y su PDF |
 | `kento backup` | Respaldar en Google Drive |
 
 `kento help` las muestra todas.
@@ -137,7 +180,8 @@ o `brew install poppler` en Mac.
 
 **«El PDF no tiene texto: puede que esté escaneado».** Kento lee texto, no imágenes. Puedes
 escribir los datos a mano, o pasarle antes un reconocimiento de texto, por ejemplo con
-[OCRmyPDF](https://ocrmypdf.readthedocs.io), y añadir el archivo resultante:
+[OCRmyPDF](https://ocrmypdf.readthedocs.io), añadir el archivo resultante y borrar la obra que
+quedó sin datos:
 
 ```sh
 sudo apt install ocrmypdf tesseract-ocr-spa     # Ubuntu y Debian

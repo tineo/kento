@@ -7,7 +7,7 @@ nunca el archivo.
 
 ![Una obra en Kento: la lista a la izquierda, sus datos con la fuente de cada uno en el centro, y el PDF a la derecha](docs/interfaz.webp)
 
-**Es una versión de prueba.** Todavía no exporta a BibTeX.
+**Es una versión de prueba.** Los datos que averigua hay que revisarlos.
 
 ## Instalar
 
@@ -41,11 +41,12 @@ kento ui
 ```
 
 La biblioteca se abre en el navegador. Arrastra ahí tus PDF, revisa sus datos con el PDF al
-lado, corrige lo que haga falta y confirma la obra. Solo atiende a tu equipo, y sus pantallas
-no cargan nada de internet. Para cerrarla, pulsa Ctrl-C en la terminal.
+lado, corrige lo que haga falta y confirma la obra. Después, cítala o exporta las referencias
+para LaTeX, Zotero o Mendeley. Solo atiende a tu equipo, y sus pantallas no cargan nada de
+internet. Para cerrarla, pulsa Ctrl-C en la terminal.
 
-**[Guía de uso](docs/guia.md):** añadir, revisar, buscar, resolver copias, respaldar y qué hacer
-si algo no va.
+**[Guía de uso](docs/guia.md):** añadir, revisar, buscar, citar, resolver copias, respaldar y qué
+hacer si algo no va.
 
 También funciona entera desde la terminal, sin navegador:
 
@@ -55,6 +56,7 @@ kento search redes neuronales      # también busca dentro de los PDF
 kento show 3                       # de dónde salió cada dato y qué falta
 kento edit 3 fecha 2021            # corrige un dato a mano
 kento confirm 3                    # la metadata está bien
+kento export > referencias.bib     # todas las referencias, en BibTeX
 kento help                         # todo lo demás
 ```
 
