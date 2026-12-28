@@ -318,7 +318,6 @@ fn an_existing_file_is_never_overwritten() -> TestResult {
     let record = bench.only_file()?;
     let annotated = bench.library.path_of(&record.relative_path);
     fs::write(&annotated, "%PDF-1.4 original con mis notas")?;
-    bench.library.store_mut().remove_file(record.id)?;
     bench.library.store_mut().delete_item(record.item_id)?;
 
     bench.library.ingest(&pdf, &Scripted::default())?;
@@ -343,12 +342,39 @@ fn an_unregistered_copy_is_reused() -> TestResult {
     let pdf = bench.write("a.pdf", "%PDF-1.4 original")?;
     bench.library.ingest(&pdf, &Scripted::default())?;
     let record = bench.only_file()?;
-    bench.library.store_mut().remove_file(record.id)?;
     bench.library.store_mut().delete_item(record.item_id)?;
 
     bench.library.ingest(&pdf, &Scripted::default())?;
     assert_eq!(bench.only_file()?.relative_path, record.relative_path);
     assert_eq!(bench.stored()?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_removed_work_leaves_only_the_original() -> TestResult {
+    let mut bench = Bench::new()?;
+    let (a, b) = (
+        bench.write("a.pdf", "%PDF-1.4 a")?,
+        bench.write("b.pdf", "%PDF-1.4 b")?,
+    );
+    let Ingested::Added { item, .. } = bench.library.ingest(&a, &Scripted::default())? else {
+        return Err("ya estaba".into());
+    };
+    bench.library.ingest(&b, &Scripted::default())?;
+    bench.library.remove(item)?;
+    assert_eq!(bench.only_file()?.original_name, "b.pdf");
+    assert_eq!(bench.stored()?.len(), 1);
+    assert!(a.exists());
+    assert!(matches!(
+        bench.library.remove(item),
+        Err(LibraryError::Store(StoreError::ItemNotFound(id))) if id == item
+    ));
+
+    // Que el PDF ya no esté no impide borrar la obra.
+    let record = bench.only_file()?;
+    fs::remove_file(bench.library.path_of(&record.relative_path))?;
+    bench.library.remove(record.item_id)?;
+    assert_eq!(bench.library.store().files()?, []);
     Ok(())
 }
 

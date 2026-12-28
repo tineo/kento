@@ -2,8 +2,8 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, named_params, pa
 
 use super::{Store, StoreError, files, labels};
 use crate::domain::{
-    CollectionId, Contributor, Field, Item, ItemData, ItemId, ItemSummary, ItemType, PartialDate,
-    ReviewStatus, Role, TagId, canonical_key,
+    CollectionId, Contributor, Field, FileRecord, Item, ItemData, ItemId, ItemSummary, ItemType,
+    PartialDate, ReviewStatus, Role, TagId, canonical_key,
 };
 
 /// Qué items listar: los que cumplen todo lo indicado. Por defecto, todos.
@@ -66,23 +66,16 @@ impl Store {
         self.write(|tx| save(tx, id, data))
     }
 
-    /// Falla con [`StoreError::ItemHasFiles`] si aún tiene archivos: hay que
-    /// quitarlos antes para no perder de vista su copia en Drive.
-    pub fn delete_item(&mut self, id: ItemId) -> Result<(), StoreError> {
+    /// Borra el item con todo lo suyo y devuelve qué archivos tenía, para que quien llama
+    /// borre los PDF. Su copia en Drive se queda: ver [`Library::remove`](crate::Library::remove).
+    pub fn delete_item(&mut self, id: ItemId) -> Result<Vec<FileRecord>, StoreError> {
         self.write(|tx| {
-            let files = tx.query_row(
-                "SELECT count(*) FROM files WHERE item_id = ?1",
-                [id],
-                |row| row.get(0),
-            )?;
-            if files > 0 {
-                return Err(StoreError::ItemHasFiles { item: id, files });
-            }
-            if tx.execute("DELETE FROM items WHERE id = ?1", [id])? == 0 {
-                return Err(StoreError::ItemNotFound(id));
-            }
+            require(tx, id)?;
+            let removed = files::of_item(tx, id)?;
+            tx.execute("DELETE FROM files WHERE item_id = ?1", [id])?;
+            tx.execute("DELETE FROM items WHERE id = ?1", [id])?;
             labels::delete_unused_tags(tx)?;
-            Ok(())
+            Ok(removed)
         })
     }
 }

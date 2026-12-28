@@ -59,6 +59,7 @@ fn run(args: Args, out: &mut dyn Write) -> Result {
         Command::Confirm(item) => works::confirm(&mut existing()?, item, out)?,
         Command::Reopen(item) => works::reopen(&mut existing()?, item, out)?,
         Command::Refresh(items) => works::refresh(&mut existing()?, &items, out)?,
+        Command::Remove { item, sure } => works::remove(&mut existing()?, item, sure, out)?,
         Command::Duplicates => works::duplicates(&existing()?, out)?,
         Command::Merge {
             keep,
@@ -66,6 +67,7 @@ fn run(args: Args, out: &mut dyn Write) -> Result {
             sure,
         } => works::merge(&mut existing()?, keep, discard, sure, out)?,
         Command::Distinct(a, b) => works::distinct(&mut existing()?, a, b, out)?,
+        Command::Export { what, format } => works::export(&existing()?, what, format, out)?,
         Command::Login(credentials) => drive::login(&credentials, out)?,
         Command::Backup => drive::backup(&mut existing()?, out)?,
         Command::Restore(copy) => drive::restore(&root, copy, out)?,

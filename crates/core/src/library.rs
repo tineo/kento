@@ -222,6 +222,21 @@ impl Library {
         })
     }
 
+    /// Borra una obra con todo lo suyo, también sus PDF. No toca los originales que se
+    /// añadieron, ni lo que haya en Drive.
+    pub fn remove(&mut self, item: ItemId) -> Result<(), LibraryError> {
+        let mut result = Ok(());
+        for file in self.store.delete_item(item)? {
+            let path = self.path_of(&file.relative_path);
+            if let Err(source) = fs::remove_file(&path)
+                && source.kind() != io::ErrorKind::NotFound
+            {
+                result = Err(LibraryError::Write { path, source });
+            }
+        }
+        result
+    }
+
     /// Vuelve a leer los PDF de un item y a preguntar por él. Sirve si algún servicio no
     /// contestó al añadirlo. Lo que alguien haya cambiado se respeta: ver
     /// [`Store::update_proposals`].

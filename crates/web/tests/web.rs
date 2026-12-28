@@ -455,6 +455,64 @@ fn copies_are_joined_or_set_apart() -> TestResult {
 }
 
 #[test]
+fn a_work_is_removed_with_its_pdf() -> TestResult {
+    let bench = Bench::start()?.enter()?;
+    bench.add("a.pdf", "Relaves")?;
+    bench.add("b.pdf", "Volcanes")?;
+    let remove = || bench.request(Method::DELETE, "/api/works/1");
+    bench.ok(remove())?;
+    let left = bench.get("/api/works")?;
+    assert_eq!(
+        (left.as_array().map(Vec::len), &left[0]["id"]),
+        (Some(1), &json!(2))
+    );
+    assert_eq!(
+        bench.refused(bench.request(Method::GET, "/files/1"))?.0,
+        404
+    );
+    let again = bench.refused(remove())?;
+    assert_eq!(again, (404, "no existe la obra 1".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn references_of_the_chosen_works_are_exported() -> TestResult {
+    let bench = Bench::start()?.enter()?;
+    bench.add("a.pdf", "Relaves")?;
+    bench.add("b.pdf", "Volcanes de Puno")?;
+    bench.put(
+        "/api/works/2/fields/authors",
+        json!({"value": "Ana Paz Soto"}),
+    )?;
+    let export = |works: &[i64], format: &str| {
+        let body = json!({"works": works, "format": format});
+        bench.request(Method::POST, "/api/export").json(&body)
+    };
+    let one = bench.ok(export(&[1], "bibtex"))?;
+    let text = one["text"].as_str().unwrap_or_default();
+    assert!(
+        text.starts_with("@article{pazrelaves,\n  author = {Paz, Ana},\n"),
+        "{text}"
+    );
+    assert_eq!(
+        (&one["incomplete"], &one["unsplit"]),
+        (&json!([1]), &json!([]))
+    );
+
+    let both = bench.ok(export(&[2, 1], "csl"))?;
+    assert_eq!(both["unsplit"], json!([2]));
+    let items: Value = serde_json::from_str(both["text"].as_str().unwrap_or_default())?;
+    assert_eq!(
+        (&items[0]["id"], &items[1]["id"]),
+        (&json!("anavolcanes"), &json!("pazrelaves"))
+    );
+
+    assert_eq!(bench.refused(export(&[9], "bibtex"))?.0, 404);
+    assert_eq!(export(&[1], "word").send()?.status(), 422);
+    Ok(())
+}
+
+#[test]
 fn the_pdf_can_be_read_in_parts() -> TestResult {
     let bench = Bench::start()?.enter()?;
     bench.add("Tesis ñandú.pdf", "Relaves")?;

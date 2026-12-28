@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 kento-core.workspace = true
 kento-drive-sync.workspace = true
+kento-export.workspace = true
 kento-extractor.workspace = true
 kento-web.workspace = true
 lexopt.workspace = true

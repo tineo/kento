@@ -364,6 +364,72 @@ fn a_closed_pipe_is_not_an_error() -> TestResult {
     Ok(())
 }
 
+#[test]
+fn a_work_is_removed_only_after_asking() -> TestResult {
+    let terminal = Terminal::with_two_versions()?;
+    let seen = terminal.answer(&["remove", "1"], "n\n")?;
+    let lines = [
+        "1   Relaves en Puno",
+        "su PDF (preprint.pdf)",
+        "No se ha tocado nada.",
+    ];
+    assert_contains(&seen.text, &lines);
+    assert_contains(&terminal.ok(&["list"])?, &["Obras: 2."]);
+
+    let seen = terminal.answer(&["remove", "1"], "sí\n")?;
+    assert_contains(&seen.text, &["¿Borrarla? [s/N]", "Borrada la obra 1."]);
+    assert_contains(&terminal.ok(&["list"])?, &["Obras: 1."]);
+    assert!(terminal.home.path().join("preprint.pdf").exists());
+    assert_contains(&terminal.fails(&["remove", "1"])?, &["no existe la obra 1"]);
+    terminal.ok(&["remove", "2", "--yes"])?;
+    assert_contains(&terminal.ok(&["list"])?, &["Obras: 0."]);
+    Ok(())
+}
+
+/// Las referencias van a un archivo, y los avisos tienen que quedar fuera de él.
+#[test]
+fn references_are_exported_apart_from_the_notes() -> TestResult {
+    let terminal = Terminal::with_two_versions()?;
+    terminal.ok(&["edit", "1", "autores", "Ana Paz Soto"])?;
+    terminal.ok(&["edit", "2", "autores", "Quispe, José"])?;
+    terminal.ok(&["confirm", "2"])?;
+    let export = |line: &[&str]| -> TestResult<(String, String)> {
+        let output = terminal.command(line).output()?;
+        assert!(output.status.success());
+        Ok((
+            String::from_utf8(output.stdout)?,
+            String::from_utf8(output.stderr)?,
+        ))
+    };
+
+    let (references, notes) = export(&["export"])?;
+    assert!(
+        references.starts_with("@article{anarelaves,\n"),
+        "{references}"
+    );
+    assert_eq!(references.matches("\n@").count(), 1, "{references}");
+    assert!(references.ends_with("}\n"), "{references}");
+    assert_contains(
+        &notes,
+        &[
+            "Les falta algún dato para citarlas: 1, 2.",
+            "del apellido: 1.",
+        ],
+    );
+
+    let (confirmed, _) = export(&["export", "--confirmed"])?;
+    assert_eq!(confirmed, export(&["export", "2"])?.0);
+    assert_contains(
+        &confirmed,
+        &["@article{quispemercurio,", "doi = {10.1234/relaves}"],
+    );
+    let (json, _) = export(&["export", "2", "--csl"])?;
+    let json: serde_json::Value = serde_json::from_str(&json)?;
+    assert_eq!(json[0]["DOI"], "10.1234/relaves");
+    assert_contains(&terminal.fails(&["export", "9"])?, &["no existe la obra 9"]);
+    Ok(())
+}
+
 /// Lo que no se puede leer también se guarda, y se reconoce por el nombre del archivo.
 #[test]
 fn a_protected_pdf_is_added_without_metadata() -> TestResult {

@@ -124,20 +124,30 @@ fn missing_items_are_reported() -> TestResult {
 }
 
 #[test]
-fn an_item_is_deleted_only_once_it_has_no_files() -> TestResult {
+fn an_item_is_deleted_with_everything_it_has() -> TestResult {
     let mut store = Store::open_in_memory()?;
     let id = store.create_item(&complete_thesis()?)?;
-    let file = attach(&mut store, id, 1)?;
+    let other = store.create_item(&titled("Otra"))?;
+    let files = [attach(&mut store, id, 1)?, attach(&mut store, id, 2)?];
+    let kept = attach(&mut store, other, 3)?;
+    store.set_file_text(files[0], "mercurio")?;
 
-    assert!(matches!(
-        store.delete_item(id),
-        Err(StoreError::ItemHasFiles { item, files: 1 }) if item == id
-    ));
-    assert!(store.item(id)?.is_some());
-
-    store.remove_file(file)?;
-    store.delete_item(id)?;
+    let removed = store.delete_item(id)?;
+    assert_eq!(
+        removed.iter().map(|file| file.id).collect::<Vec<_>>(),
+        files
+    );
     assert_eq!(store.item(id)?, None);
+    assert_eq!(store.file_by_sha256(removed[0].sha256)?, None);
+    assert_eq!(store.search("mercurio", 9)?, []);
+    assert_eq!(
+        store
+            .files()?
+            .iter()
+            .map(|file| file.id)
+            .collect::<Vec<_>>(),
+        [kept]
+    );
     Ok(())
 }
 

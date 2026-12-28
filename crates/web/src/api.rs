@@ -13,6 +13,7 @@ use axum::{
 };
 use http_body_util::BodyExt;
 use kento_core::{Field, FileId, Ingested, ItemFilter, ItemId, Library, Source, StoreError};
+use kento_export::Format;
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use tokio::task::spawn_blocking;
@@ -41,7 +42,7 @@ pub(crate) fn router(app: Arc<App>) -> Router {
         .route("/files/{id}", get(pdf))
         .route("/api/info", get(info))
         .route("/api/works", get(works).post(add))
-        .route("/api/works/{id}", get(work))
+        .route("/api/works/{id}", get(work).delete(remove))
         .route("/api/works/{id}/fields/{field}", put(set_field))
         .route("/api/works/{id}/confirm", post(confirm))
         .route("/api/works/{id}/reopen", post(reopen))
@@ -49,6 +50,7 @@ pub(crate) fn router(app: Arc<App>) -> Router {
         .route("/api/works/{id}/merge/{other}", post(merge))
         .route("/api/works/{id}/distinct/{other}", post(distinct))
         .route("/api/duplicates", get(duplicates))
+        .route("/api/export", post(export))
         .route("/api/drive", get(drive::status))
         .route(
             "/api/drive/login",
@@ -251,6 +253,56 @@ async fn refresh(State(app): Shared, Path(id): Path<i64>) -> Result<Json<Refresh
         let refreshed = library.refresh(ItemId(id), &*app.extractor)?;
         Ok(Json(Refreshed {
             warnings: refreshed.warnings,
+        }))
+    })
+    .await
+}
+
+/// Borra una obra, con su PDF.
+async fn remove(State(app): Shared, Path(id): Path<i64>) -> Result<StatusCode> {
+    with_library(app, move |_, library| {
+        library.remove(ItemId(id))?;
+        Ok(StatusCode::NO_CONTENT)
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct Chosen {
+    works: Vec<i64>,
+    format: FormatName,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum FormatName {
+    Bibtex,
+    Csl,
+}
+
+#[derive(Serialize)]
+struct References {
+    text: String,
+    /// Las obras a las que les falta algún dato para citarlas.
+    incomplete: Vec<i64>,
+    /// Las que tienen nombres sin separar del apellido.
+    unsplit: Vec<i64>,
+}
+
+/// Las referencias de esas obras, para guardarlas o copiarlas.
+async fn export(State(app): Shared, Json(chosen): Json<Chosen>) -> Result<Json<References>> {
+    let format = match chosen.format {
+        FormatName::Bibtex => Format::Bibtex,
+        FormatName::Csl => Format::CslJson,
+    };
+    let works: Vec<ItemId> = chosen.works.into_iter().map(ItemId).collect();
+    let numbers = |items: Vec<ItemId>| items.into_iter().map(|item| item.0).collect();
+    with_library(app, move |_, library| {
+        let exported = kento_export::export(library.store(), &works, format)?;
+        Ok(Json(References {
+            text: exported.text,
+            incomplete: numbers(exported.incomplete),
+            unsplit: numbers(exported.unsplit),
         }))
     })
     .await

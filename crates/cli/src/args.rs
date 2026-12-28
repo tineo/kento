@@ -3,6 +3,7 @@
 use std::{ffi::OsString, path::PathBuf};
 
 use kento_core::{Field, ItemId, Source};
+use kento_export::Format;
 use lexopt::Arg;
 
 use crate::text;
@@ -27,11 +28,17 @@ Revisar
   confirm OBRA          Da por buena su metadata
   reopen OBRA           La deja otra vez sin confirmar
   refresh OBRA...       Vuelve a preguntar por ella; respeta lo que hayas cambiado
+  remove OBRA           La borra de la biblioteca, con su PDF
 
 Posibles copias
   duplicates            Muestra las obras que podrían ser la misma
   merge OBRA OTRA       Une dos que son la misma: se queda la primera
   distinct OBRA OTRA    Deja de avisar de que esas dos se parecen
+
+Citar
+  export [OBRA...]      Escribe las referencias en BibTeX o, con --csl, en CSL-JSON: de
+                        toda la biblioteca, de esas obras o, con --confirmed, de las
+                        confirmadas. Para guardarlas: kento export > referencias.bib
 
 Google Drive
   login CREDENCIALES    Inicia sesión, con el JSON que descargas de Google Cloud
@@ -77,6 +84,11 @@ pub enum Command {
     Confirm(ItemId),
     Reopen(ItemId),
     Refresh(Vec<ItemId>),
+    Remove {
+        item: ItemId,
+        /// Sin preguntar.
+        sure: bool,
+    },
     Duplicates,
     Merge {
         keep: ItemId,
@@ -85,23 +97,48 @@ pub enum Command {
         sure: bool,
     },
     Distinct(ItemId, ItemId),
+    Export {
+        what: Selection,
+        format: Format,
+    },
     Login(PathBuf),
     Backup,
     /// Qué copia, contando desde la más reciente.
     Restore(Option<usize>),
 }
 
+/// Qué obras exportar.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Selection {
+    All,
+    Confirmed,
+    Only(Vec<ItemId>),
+}
+
+/// Las opciones, de momento sin saber si van con la orden.
+#[derive(Default)]
+struct Options {
+    port: Option<u16>,
+    offline: bool,
+    yes: bool,
+    csl: bool,
+    confirmed: bool,
+}
+
 /// Lee lo que sigue a `kento`. El error es un mensaje para quien lo escribió.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
     let mut parser = lexopt::Parser::from_args(args);
-    let (mut library, mut port, mut offline, mut sure) = (None, None, false, false);
+    let mut library = None;
+    let mut options = Options::default();
     let mut words = Vec::new();
     while let Some(arg) = parser.next().map_err(|error| error.to_string())? {
         match arg {
             Arg::Short('h') | Arg::Long("help") => return Ok(alone(Command::Help)),
             Arg::Short('V') | Arg::Long("version") => return Ok(alone(Command::Version)),
-            Arg::Long("offline") => offline = true,
-            Arg::Long("yes") => sure = true,
+            Arg::Long("offline") => options.offline = true,
+            Arg::Long("yes") => options.yes = true,
+            Arg::Long("csl") => options.csl = true,
+            Arg::Long("confirmed") => options.confirmed = true,
             Arg::Long("library") => {
                 let folder = parser
                     .value()
@@ -111,7 +148,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             Arg::Long("port") => {
                 let value = parser.value().map_err(|_| "falta el número de --port")?;
                 let number = value.to_str().and_then(|value| value.parse().ok());
-                port = Some(number.ok_or("--port es un número, como 8080")?);
+                options.port = Some(number.ok_or("--port es un número, como 8080")?);
             }
             Arg::Value(word) => words.push(word),
             Arg::Short(option) => return Err(format!("no existe la opción «-{option}»")),
@@ -124,20 +161,27 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
         return Ok(alone(Command::Help));
     };
     let name = name.to_string_lossy();
-    let command = match (&*name, words.len()) {
-        ("ui", 0) => Command::Ui {
-            port: port.unwrap_or(0),
-        },
-        _ => read(&name, words.collect(), offline, sure)?,
-    };
-    if port.is_some() && !matches!(command, Command::Ui { .. }) {
-        return Err(format!("«{name}» no tiene la opción --port"));
-    }
-    if offline && !matches!(command, Command::Add { .. }) {
-        return Err(format!("«{name}» no tiene la opción --offline"));
-    }
-    if sure && !matches!(command, Command::Merge { .. }) {
-        return Err(format!("«{name}» no tiene la opción --yes"));
+    let command = read(&name, words.collect(), &options)?;
+    let exports = matches!(command, Command::Export { .. });
+    let asks = matches!(command, Command::Merge { .. } | Command::Remove { .. });
+    for (option, given, belongs) in [
+        (
+            "port",
+            options.port.is_some(),
+            matches!(command, Command::Ui { .. }),
+        ),
+        (
+            "offline",
+            options.offline,
+            matches!(command, Command::Add { .. }),
+        ),
+        ("yes", options.yes, asks),
+        ("csl", options.csl, exports),
+        ("confirmed", options.confirmed, exports),
+    ] {
+        if given && !belongs {
+            return Err(format!("«{name}» no tiene la opción --{option}"));
+        }
     }
     Ok(Args { library, command })
 }
@@ -149,14 +193,17 @@ const fn alone(command: Command) -> Args {
     }
 }
 
-fn read(name: &str, rest: Vec<OsString>, offline: bool, sure: bool) -> Result<Command, String> {
+fn read(name: &str, rest: Vec<OsString>, options: &Options) -> Result<Command, String> {
     let texts: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
     let texts: Vec<&str> = texts.iter().map(AsRef::as_ref).collect();
     Ok(match (name, texts.as_slice()) {
         ("help", _) => Command::Help,
+        ("ui", []) => Command::Ui {
+            port: options.port.unwrap_or(0),
+        },
         ("add", [_, ..]) => Command::Add {
             pdfs: rest.into_iter().map(PathBuf::from).collect(),
-            offline,
+            offline: options.offline,
         },
         ("list", []) => Command::List,
         ("search", [_, ..]) => Command::Search(texts.join(" ")),
@@ -180,19 +227,35 @@ fn read(name: &str, rest: Vec<OsString>, offline: bool, sure: bool) -> Result<Co
         }
         ("confirm", [item]) => Command::Confirm(id(item)?),
         ("reopen", [item]) => Command::Reopen(id(item)?),
-        ("refresh", items @ [_, ..]) => Command::Refresh(
-            items
-                .iter()
-                .map(|item| id(item))
-                .collect::<Result<_, _>>()?,
-        ),
+        ("refresh", items @ [_, ..]) => Command::Refresh(ids(items)?),
+        ("remove", [item]) => Command::Remove {
+            item: id(item)?,
+            sure: options.yes,
+        },
         ("duplicates", []) => Command::Duplicates,
         ("merge", [keep, discard]) => Command::Merge {
             keep: id(keep)?,
             discard: id(discard)?,
-            sure,
+            sure: options.yes,
         },
         ("distinct", [a, b]) => Command::Distinct(id(a)?, id(b)?),
+        ("export", items) => Command::Export {
+            what: match (items, options.confirmed) {
+                ([], false) => Selection::All,
+                ([], true) => Selection::Confirmed,
+                (items, false) => Selection::Only(ids(items)?),
+                (_, true) => {
+                    return Err("con --confirmed no se indica ninguna obra: van todas las \
+                                confirmadas"
+                        .to_owned());
+                }
+            },
+            format: if options.csl {
+                Format::CslJson
+            } else {
+                Format::Bibtex
+            },
+        },
         ("login", [_]) => match rest.into_iter().next() {
             Some(path) => Command::Login(path.into()),
             None => Command::Help,
@@ -210,6 +273,10 @@ fn read(name: &str, rest: Vec<OsString>, offline: bool, sure: bool) -> Result<Co
 fn id(text: &str) -> Result<ItemId, String> {
     let number = text.parse().map(ItemId);
     number.map_err(|_| format!("«{text}» no es el número de una obra"))
+}
+
+fn ids(texts: &[&str]) -> Result<Vec<ItemId>, String> {
+    texts.iter().map(|text| id(text)).collect()
 }
 
 fn read_field(name: &str) -> Result<Field, String> {
@@ -239,8 +306,9 @@ mod tests {
     use std::path::PathBuf;
 
     use kento_core::{Field, ItemId, Source};
+    use kento_export::Format;
 
-    use super::{Args, Command, HELP, parse};
+    use super::{Args, Command, HELP, Selection, parse};
 
     fn read(line: &str) -> Result<Args, String> {
         parse(line.split_whitespace().map(Into::into))
@@ -325,6 +393,34 @@ mod tests {
             ("confirm 3", Command::Confirm(three)),
             ("reopen 3", Command::Reopen(three)),
             ("refresh 3 7", Command::Refresh(vec![three, seven])),
+            (
+                "remove 3",
+                Command::Remove {
+                    item: three,
+                    sure: false,
+                },
+            ),
+            (
+                "export",
+                Command::Export {
+                    what: Selection::All,
+                    format: Format::Bibtex,
+                },
+            ),
+            (
+                "export 3 7 --csl",
+                Command::Export {
+                    what: Selection::Only(vec![three, seven]),
+                    format: Format::CslJson,
+                },
+            ),
+            (
+                "export --confirmed",
+                Command::Export {
+                    what: Selection::Confirmed,
+                    format: Format::Bibtex,
+                },
+            ),
             ("duplicates", Command::Duplicates),
             (
                 "merge 3 7",
@@ -379,6 +475,14 @@ mod tests {
             ("list -x", "no existe la opción «-x»"),
             ("list --offline", "«list» no tiene la opción --offline"),
             ("backup --yes", "«backup» no tiene la opción --yes"),
+            ("list --csl", "«list» no tiene la opción --csl"),
+            ("list --confirmed", "«list» no tiene la opción --confirmed"),
+            ("remove", "se usa así: kento remove OBRA"),
+            ("export todo", "«todo» no es el número de una obra"),
+            (
+                "export 3 --confirmed",
+                "con --confirmed no se indica ninguna obra: van todas las confirmadas",
+            ),
             ("list --library", "falta la carpeta de --library"),
             ("ui 3", "se usa así: kento ui"),
             ("ui --port", "falta el número de --port"),

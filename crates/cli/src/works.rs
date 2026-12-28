@@ -12,9 +12,10 @@ use kento_core::{
     Field, FieldReview, Ingested, ItemFilter, ItemId, ItemSummary, Library, LibraryError, Match,
     Review, ReviewStatus, SnippetPart, Source, StoreError, SyncStatus,
 };
+use kento_export::Format;
 use kento_extractor::{PdfExtractor, Poppler, Services, ServicesConfig};
 
-use crate::{Result, text};
+use crate::{Result, args::Selection, text};
 
 /// Abre la biblioteca, que tiene que existir: una ruta mal escrita no debe crear otra.
 pub fn library(root: &Path) -> Result<Library> {
@@ -391,17 +392,84 @@ pub fn merge(
             "La obra {discard} desaparece: sus PDF, etiquetas y colecciones pasan a la {keep}, y sus\n\
              datos solo rellenan los que falten. No se puede deshacer."
         )?;
-        write!(out, "¿Unirlas? [s/N] ")?;
-        out.flush()?;
-        let mut answer = String::new();
-        io::stdin().lock().read_line(&mut answer)?;
-        if !matches!(answer.trim().to_lowercase().as_str(), "s" | "si" | "sí") {
-            writeln!(out, "No se ha tocado nada.")?;
+        if !agrees("¿Unirlas?", out)? {
             return Ok(());
         }
     }
     library.store_mut().merge_items(keep, discard)?;
     writeln!(out, "Unidas en la obra {keep}.")?;
+    Ok(())
+}
+
+pub fn remove(library: &mut Library, item: ItemId, sure: bool, out: &mut dyn Write) -> Result {
+    // Si no existe, lo dirá `remove`.
+    if let (Some(found), false) = (library.store().item(item)?, sure) {
+        write_line(&found.summary(), out)?;
+        let names: Vec<&str> = found
+            .files
+            .iter()
+            .map(|file| &*file.original_name)
+            .collect();
+        let pdfs = match names.as_slice() {
+            [] => String::new(),
+            names => format!(" y su PDF ({})", names.join(", ")),
+        };
+        writeln!(
+            out,
+            "Desaparece de la biblioteca, con sus datos{pdfs}. El archivo que añadiste no se\n\
+             toca y, si estaba en Google Drive, allí se queda. No se puede deshacer."
+        )?;
+        if !agrees("¿Borrarla?", out)? {
+            return Ok(());
+        }
+    }
+    library.remove(item)?;
+    writeln!(out, "Borrada la obra {item}.")?;
+    Ok(())
+}
+
+/// Pregunta antes de algo que no se puede deshacer.
+fn agrees(question: &str, out: &mut dyn Write) -> Result<bool> {
+    write!(out, "{question} [s/N] ")?;
+    out.flush()?;
+    let mut answer = String::new();
+    io::stdin().lock().read_line(&mut answer)?;
+    let agrees = matches!(answer.trim().to_lowercase().as_str(), "s" | "si" | "sí");
+    if !agrees {
+        writeln!(out, "No se ha tocado nada.")?;
+    }
+    Ok(agrees)
+}
+
+/// Escribe las referencias en `out`, y los avisos aparte para que no acaben en el archivo.
+pub fn export(library: &Library, what: Selection, format: Format, out: &mut dyn Write) -> Result {
+    let listed = |filter: &ItemFilter| -> Result<Vec<ItemId>> {
+        let items = library.store().list_items(filter)?;
+        Ok(items.into_iter().map(|item| item.id).collect())
+    };
+    let items = match what {
+        Selection::All => listed(&ItemFilter::default())?,
+        Selection::Confirmed => listed(&ItemFilter {
+            review_status: Some(ReviewStatus::Confirmed),
+            ..ItemFilter::default()
+        })?,
+        Selection::Only(items) => items,
+    };
+    let exported = kento_export::export(library.store(), &items, format)?;
+    write!(out, "{}", exported.text)?;
+    out.flush()?;
+
+    let mut notes = io::stderr().lock();
+    for (note, items) in [
+        ("Les falta algún dato para citarlas", &exported.incomplete),
+        ("Con nombres sin separar del apellido", &exported.unsplit),
+    ] {
+        if let [first, ..] = items.as_slice() {
+            let numbers: Vec<String> = items.iter().map(ToString::to_string).collect();
+            let numbers = text::shorten(&numbers.join(", "), 60);
+            writeln!(notes, "{note}: {numbers}. Mira `kento show {first}`.")?;
+        }
+    }
     Ok(())
 }
 

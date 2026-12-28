@@ -260,12 +260,10 @@ fn the_index_follows_every_change() -> TestResult {
                 }
                 3 if !items.is_empty() => {
                     let item = *random.pick(&items);
-                    let has_files = model.files.values().any(|(owner, _)| *owner == item);
-                    assert_eq!(store.delete_item(item).is_err(), has_files);
-                    if !has_files {
-                        model.items.remove(&item);
-                        done[2] += 1;
-                    }
+                    store.delete_item(item)?;
+                    model.items.remove(&item);
+                    model.files.retain(|_, (owner, _)| *owner != item);
+                    done[2] += 1;
                 }
                 4 | 5 if !items.is_empty() => {
                     let item = *random.pick(&items);

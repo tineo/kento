@@ -36,8 +36,9 @@ async function api(path, options) {
 }
 
 const post = (path, body) => api(path, { method: "POST", body });
-const put = (path, value) =>
-  api(path, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+const send = (method, path, value) =>
+  api(path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(value) });
+const put = (path, value) => send("PUT", path, value);
 
 /** Con mayúscula inicial, salvo lo que ya lleva las suyas, como «arXiv». */
 const sentence = (text = "") => (/^\p{Ll}+\p{Lu}/u.test(text) ? text : text.charAt(0).toUpperCase() + text.slice(1));
@@ -60,20 +61,25 @@ async function attempt(action) {
   }
 }
 
-/** Pregunta antes de algo que no se puede deshacer. */
-function ask(title, text, yes) {
+/** Abre un cuadro con varias respuestas, y devuelve la elegida o un texto vacío. */
+function choose(title, content, answers, none = "Cancelar") {
   const dialog = $("ask");
   dialog.replaceChildren(
     h("h2", { id: "ask-title" }, title),
-    h("p", null, text),
-    h("form", { method: "dialog" }, h("div", null, h("button", { value: "no" }, "Cancelar"), h("button", { value: "yes", className: "primary" }, yes))),
+    content,
+    h("form", { method: "dialog" }, h("div", null,
+      h("button", { value: "" }, none),
+      answers.map(([value, label]) => h("button", { value, className: "primary" }, label)))),
   );
-  dialog.returnValue = "no";
+  dialog.returnValue = "";
   dialog.showModal();
   return new Promise((resolve) => {
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "yes"), { once: true });
+    dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true });
   });
 }
+
+/** Pregunta antes de algo que no se puede deshacer. */
+const ask = (title, text, yes) => choose(title, h("p", null, text), [["yes", yes]]);
 
 // Lo que se sabe en cada momento ---------------------------------------------------------
 
@@ -120,16 +126,22 @@ async function loadWorks() {
   }
 }
 
+/** Las obras que deja ver el filtro. */
+const shownWorks = () => state.works.filter(FILTERS.find(([name]) => name === state.filter)[2]);
+
 function renderList() {
   $("filters").replaceChildren(
     ...FILTERS.map(([name, label, accepts]) =>
       h("button", { type: "button", "aria-pressed": String(state.filter === name), onclick: () => { state.filter = name; renderList(); } },
         `${label} ${state.works.filter(accepts).length.toLocaleString("es")}`)),
   );
-  const shown = state.works.filter(FILTERS.find(([name]) => name === state.filter)[2]);
+  const shown = shownWorks();
   const nothing = $("search").value.trim() ? "Nada con esas palabras." : "Aquí no hay ninguna obra.";
   const focused = document.activeElement?.closest("#works a")?.getAttribute("href");
   $("works").replaceChildren(...(shown.length ? shown.map(renderRow) : [h("li", { className: "nothing" }, nothing)]));
+  $("list-foot").hidden = shown.length === 0;
+  $("list-foot").replaceChildren(
+    h("button", { type: "button", className: "quiet", onclick: exportShown }, `Exportar ${plural(shown.length, "referencia", "referencias")}`));
   markOpen();
   if (focused) $("works").querySelector(`a[href="${focused}"]`)?.focus();
 }
@@ -180,7 +192,7 @@ function show(work) {
   if (!samePdf) renderPdf();
 }
 
-const summaryOf = ({ kind, confirmed, title, year, authors, author_count }) => ({ kind, confirmed, title, year, authors, author_count });
+const summaryOf = ({ kind, confirmed, title, file_name, year, authors, author_count }) => ({ kind, confirmed, title, file_name, year, authors, author_count });
 const pdfOf = (work) => work.files.find((file) => file.here);
 
 function renderPdf() {
@@ -212,12 +224,14 @@ function renderDetail() {
         work.confirmed
           ? h("button", { type: "button", onclick: () => change("reopen", "Vuelve a estar por confirmar") }, "Dejar sin confirmar")
           : h("button", { type: "button", className: "primary", onclick: () => change("confirm", "Obra confirmada") }, "Confirmar"),
+        h("button", { type: "button", onclick: () => cite(work) }, "Citar"),
         h("button", { type: "button", onclick: (event) => refresh(event.currentTarget) }, "Volver a preguntar"),
-        pdf && h("a", { className: "button", href: `/files/${pdf.id}`, target: "_blank" }, "Abrir el PDF")),
+        pdf && h("a", { className: "button open-pdf", href: `/files/${pdf.id}`, target: "_blank" }, "Abrir el PDF")),
       renderMatches(work),
       work.fields.filter(matters).map(renderField),
       renderMore(work.fields.filter((field) => !matters(field))),
-      renderFiles(work)));
+      renderFiles(work),
+      h("button", { type: "button", className: "quiet danger", onclick: () => removeWork(work) }, "Borrar esta obra")));
 }
 
 function renderWelcome() {
@@ -405,6 +419,59 @@ function renderFiles(work) {
     })));
 }
 
+async function removeWork(work) {
+  const pdfs = work.files.map(({ name }) => name).join(", ");
+  const text = `«${titleOf(work)}» desaparece de la biblioteca, con sus datos${pdfs && ` y su PDF (${pdfs})`}. El archivo que añadiste no se toca y, si estaba en Google Drive, allí se queda. No se puede deshacer.`;
+  if (!(await ask("¿Borrar esta obra?", text, "Borrar"))) return;
+  const done = await attempt(async () => { await api(`works/${work.id}`, { method: "DELETE" }); return true; });
+  if (done) {
+    notify("Obra borrada");
+    location.hash = "#/";
+    loadCopies();
+  }
+}
+
+// Citar ----------------------------------------------------------------------------------
+
+const references = (works, format) => attempt(() => send("POST", "export", { works, format }));
+
+/** Enseña la referencia de una obra, para copiarla. */
+async function cite(work) {
+  const answer = await references([work.id], "bibtex");
+  if (!answer || !(await choose("Citar en LaTeX", h("pre", null, answer.text.trim()), [["copy", "Copiar"]], "Cerrar"))) return;
+  try {
+    await navigator.clipboard.writeText(answer.text);
+    notify("Referencia copiada");
+  } catch {
+    notify("El navegador no deja copiar. Selecciona el texto y cópialo a mano.", true);
+  }
+}
+
+const FORMATS = {
+  bibtex: { file: "kento.bib", type: "application/x-bibtex" },
+  csl: { file: "kento.json", type: "application/json" },
+};
+
+/** Guarda en un archivo las referencias de las obras que se ven en la lista. */
+async function exportShown() {
+  const works = shownWorks().map(({ id }) => id);
+  const format = await choose(`Exportar ${plural(works.length, "referencia", "referencias")}`,
+    h("p", null, "BibTeX es para LaTeX, y también lo leen Zotero y Mendeley. CSL-JSON es para Pandoc."),
+    [["bibtex", "BibTeX"], ["csl", "CSL-JSON"]]);
+  const answer = format && (await references(works, format));
+  if (!answer) return;
+  const { file, type } = FORMATS[format];
+  const link = h("a", { href: URL.createObjectURL(new Blob([answer.text], { type })), download: file });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  const [lacking, unsplit] = [answer.incomplete.length, answer.unsplit.length];
+  notify([
+    `Referencias guardadas en ${file}.`,
+    lacking && `A ${plural(lacking, "obra le falta", "obras les falta")} algún dato para citarla${lacking === 1 ? "" : "s"}.`,
+    unsplit && `En ${plural(unsplit, "obra", "obras")} hay nombres sin separar del apellido.`,
+  ].filter(Boolean).join(" "), lacking + unsplit > 0);
+}
+
 // Posibles copias ------------------------------------------------------------------------
 
 async function loadCopies() {
@@ -460,7 +527,7 @@ async function merge(kept, other) {
   if (!(await ask("¿Unir estas dos obras?", text, "Unir"))) return;
   if (await attempt(() => post(`works/${kept.id}/merge/${other.id}`))) {
     notify("Obras unidas");
-    await openCopies();
+    await Promise.all([openCopies(), loadWorks()]);
   }
 }
 

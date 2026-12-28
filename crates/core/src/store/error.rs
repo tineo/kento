@@ -11,8 +11,6 @@ pub enum StoreError {
     CollectionNotFound(CollectionId),
     #[error("ya existe la colección «{0}»")]
     CollectionExists(String),
-    #[error("la obra {item} todavía tiene archivos ({files})")]
-    ItemHasFiles { item: ItemId, files: u32 },
     #[error("la obra {0} se está comparando consigo misma")]
     SameItem(ItemId),
     #[error("la obra {0} no puede quedar confirmada sin título")]
