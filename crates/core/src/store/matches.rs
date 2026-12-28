@@ -85,7 +85,9 @@ impl Store {
                 kept.data.fill_gaps(&other.data);
                 items::save(tx, keep, &kept.data)?;
             }
-            merge_proposals(tx, keep, discard)?;
+            let theirs = proposals::load(tx, discard)?;
+            let all = Proposal::combine(proposals::load(tx, keep)?, theirs);
+            proposals::replace(tx, keep, &all)?;
             inherit_distinct(tx, keep, discard)?;
             for statement in [
                 "UPDATE files SET item_id = ?1 WHERE item_id = ?2",
@@ -212,19 +214,4 @@ fn inherit_distinct(tx: &Transaction<'_>, keep: ItemId, discard: ItemId) -> rusq
         insert_distinct(tx, keep, other)?;
     }
     Ok(())
-}
-
-/// Reúne las propuestas de los dos. De una fuente que habló de ambos queda lo que dijo
-/// del que se conserva.
-fn merge_proposals(tx: &Transaction<'_>, keep: ItemId, discard: ItemId) -> rusqlite::Result<()> {
-    let mut merged = proposals::load(tx, keep)?;
-    let has = |merged: &[Proposal], source| merged.iter().any(|known| known.source == source);
-    for proposal in proposals::load(tx, discard)? {
-        if !has(&merged, proposal.source) {
-            merged.push(proposal);
-        }
-    }
-    merged.sort_by_key(|proposal| proposal.source);
-    tx.execute("DELETE FROM proposals WHERE item_id = ?1", [keep])?;
-    proposals::insert(tx, keep, &merged)
 }

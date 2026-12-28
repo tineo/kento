@@ -10,7 +10,8 @@ use std::{
 
 use kento_core::{
     Contributor, Doi, Extraction, Extractor, ExtractorError, FileRecord, Ingested, ItemData,
-    ItemFilter, ItemType, Library, LibraryError, MatchReason, Proposal, ReviewStatus, Source,
+    ItemFilter, ItemId, ItemType, Library, LibraryError, MatchReason, Proposal, Refreshed,
+    ReviewStatus, Source, StoreError,
 };
 use tempfile::TempDir;
 
@@ -109,6 +110,7 @@ fn thesis_seen_by_two_sources() -> TestResult<Extraction> {
         ],
         text: "Los relaves contienen mercurio".into(),
         warnings: vec!["OpenAlex no respondió".into()],
+        incomplete: true,
     })
 }
 
@@ -125,12 +127,14 @@ fn a_new_pdf_becomes_a_draft_with_everything_known_about_it() -> TestResult {
         item,
         file,
         warnings,
+        incomplete,
         matches,
     } = bench.library.ingest(&pdf, &extractor)?
     else {
         return Err("no se añadió".into());
     };
     assert_eq!(warnings, ["OpenAlex no respondió"]);
+    assert!(incomplete);
     assert_eq!(matches, []);
     // El original podría cambiar mientras se lee; la copia, no.
     assert!(
@@ -204,6 +208,50 @@ fn another_version_of_the_same_work_is_reported() -> TestResult {
     };
     assert_eq!(found.item.id, original);
     assert_eq!(found.reasons, [MatchReason::Doi, MatchReason::Title]);
+    Ok(())
+}
+
+/// Al añadirlo solo contestó el propio PDF, y más tarde también Crossref.
+#[test]
+fn a_work_can_be_asked_about_again() -> TestResult {
+    let mut bench = Bench::new()?;
+    let pdf = bench.write("tesis.pdf", "%PDF-1.4 tesis")?;
+    let complete = thesis_seen_by_two_sources()?;
+    let mut poor = complete.clone();
+    poor.proposals.remove(0);
+    poor.text = "solo la portada".into();
+    let scripted = |extraction| Scripted {
+        extraction,
+        ..Scripted::default()
+    };
+    let Ingested::Added { item, .. } = bench.library.ingest(&pdf, &scripted(poor))? else {
+        return Err("no se añadió".into());
+    };
+    let title = |library: &Library| -> TestResult<Option<String>> {
+        Ok(library.store().item(item)?.ok_or("falta")?.data.title)
+    };
+    assert_eq!(title(&bench.library)?.as_deref(), Some("MINERÍA EN PUNO"));
+
+    let mut answered = complete;
+    answered.warnings.clear();
+    answered.incomplete = false;
+    let refreshed = bench.library.refresh(item, &scripted(answered))?;
+    assert_eq!(refreshed, Refreshed::default());
+    assert_eq!(title(&bench.library)?.as_deref(), Some("Minería en Puno"));
+    assert_eq!(bench.library.store().proposals(item)?.len(), 2);
+    assert_eq!(bench.library.store().search("mercurio", 5)?.len(), 1);
+
+    // Sin el PDF en su sitio no hay qué leer, y nada cambia.
+    let file = bench.only_file()?;
+    fs::remove_file(bench.library.path_of(&file.relative_path))?;
+    let result = bench.library.refresh(item, &Scripted::default());
+    assert!(matches!(result, Err(LibraryError::Read { .. })));
+    assert_eq!(bench.library.store().proposals(item)?.len(), 2);
+    let result = bench.library.refresh(ItemId(99), &Scripted::default());
+    assert!(matches!(
+        result,
+        Err(LibraryError::Store(StoreError::ItemNotFound(_)))
+    ));
     Ok(())
 }
 

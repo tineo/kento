@@ -58,6 +58,7 @@ impl Extractor for PdfExtractor {
         let Lookup {
             mut proposals,
             mut warnings,
+            incomplete,
             foreign_dois,
             foreign_arxiv_ids,
         } = match &self.services {
@@ -88,6 +89,7 @@ impl Extractor for PdfExtractor {
             proposals,
             text,
             warnings,
+            incomplete,
         })
     }
 }
@@ -160,6 +162,7 @@ fn read_locally(
 struct Lookup {
     proposals: Vec<Proposal>,
     warnings: Vec<String>,
+    incomplete: bool,
     foreign_dois: Vec<Doi>,
     foreign_arxiv_ids: Vec<ArxivId>,
 }
@@ -193,6 +196,8 @@ fn look_up(services: &Services, found: &Identifiers, opening: &Opening) -> Looku
     ] {
         warnings.extend(failure.as_ref().map(|failure| format!("{name} {failure}")));
     }
+    // Hasta aquí, los avisos son todos de servicios que no contestaron.
+    let incomplete = !warnings.is_empty();
     let foreign_dois = [crossref.foreign_ids(), openalex.foreign_ids()].concat();
     if crossref.confirmed.is_none() && openalex.confirmed.is_none() {
         let foreign = crossref.foreign.iter().chain(&openalex.foreign);
@@ -219,6 +224,7 @@ fn look_up(services: &Services, found: &Identifiers, opening: &Opening) -> Looku
     Lookup {
         proposals,
         warnings,
+        incomplete,
         foreign_dois,
         foreign_arxiv_ids,
     }

@@ -11,6 +11,8 @@ pub struct Extraction {
     pub text: String,
     /// Lo que no salió bien, en palabras para quien usa la aplicación.
     pub warnings: Vec<String>,
+    /// Si algún servicio no contestó, y vale la pena volver a preguntar más tarde.
+    pub incomplete: bool,
 }
 
 pub type ExtractorError = Box<dyn Error + Send + Sync>;

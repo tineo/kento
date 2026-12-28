@@ -33,7 +33,7 @@ pub use domain::{
     Sha256, Source, SyncStatus, Tag, TagId, canonical_key,
 };
 pub use extract::{Extraction, Extractor, ExtractorError};
-pub use library::{Ingested, Library, LibraryError};
+pub use library::{Ingested, Library, LibraryError, Refreshed};
 pub use store::{
     AddEntry, AddFile, Alternative, DatabaseCopy, FieldReview, ItemFilter, Match, MatchReason,
     NewEntry, Review, SearchHit, SnippetPart, Store, StoreError, UnsplitName,

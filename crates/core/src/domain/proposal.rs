@@ -31,6 +31,18 @@ impl Proposal {
         }
         draft
     }
+
+    /// Reúne dos listas, la más fiable primero. De una fuente que esté en las dos, vale lo
+    /// que dice la primera.
+    pub fn combine(mut first: Vec<Self>, second: Vec<Self>) -> Vec<Self> {
+        for proposal in second {
+            if first.iter().all(|known| known.source != proposal.source) {
+                first.push(proposal);
+            }
+        }
+        first.sort_by_key(|proposal| proposal.source);
+        first
+    }
 }
 
 #[cfg(test)]

@@ -217,3 +217,74 @@ fn the_review_warns_about_possible_copies() -> TestResult {
     );
     Ok(())
 }
+
+/// Al volver a preguntar, Crossref corrige el volumen y arXiv habla por primera vez.
+#[test]
+fn asking_again_updates_what_nobody_touched() -> TestResult {
+    let (mut store, item) = reviewed()?;
+    let mut data = store.item(item)?.ok_or("falta")?.data;
+    data.title = Some("Título corregido a mano".into());
+    data.language = None;
+    store.update_item(item, &data)?;
+
+    let latest = [
+        (
+            Source::Arxiv,
+            ItemData {
+                issue: Some("3".into()),
+                ..titled("Preprint")
+            },
+        ),
+        (
+            Source::Crossref,
+            ItemData {
+                volume: Some("13".into()),
+                ..titled("Minería en Puno, corregido")
+            },
+        ),
+    ]
+    .map(|(source, data)| Proposal { source, data });
+    store.update_proposals(item, &latest)?;
+
+    let after = store.item(item)?.ok_or("falta")?.data;
+    // Lo cambiado y lo borrado a mano se respetan; lo demás se pone al día.
+    let expected = ItemData {
+        volume: Some("13".into()),
+        issue: Some("3".into()),
+        ..data
+    };
+    assert_eq!(after, expected);
+    // Crossref ya no dice nada de los autores, pero no por eso se pierden.
+    assert_eq!(after.authors.len(), 1);
+    // De quien no contestó queda lo de antes, y el orden sigue siendo el de fiabilidad.
+    let sources: Vec<_> = store.proposals(item)?.iter().map(|p| p.source).collect();
+    assert_eq!(
+        sources,
+        [
+            Source::Crossref,
+            Source::OpenAlex,
+            Source::Arxiv,
+            Source::Pdf
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn asking_again_does_not_change_a_confirmed_item() -> TestResult {
+    let (mut store, item) = reviewed()?;
+    store.confirm_item(item)?;
+    let before = store.item(item)?.ok_or("falta")?;
+    let data = titled("Otro título");
+    let latest = Proposal {
+        source: Source::Crossref,
+        data,
+    };
+    store.update_proposals(item, &[latest])?;
+    assert_eq!(store.item(item)?.ok_or("falta")?.data, before.data);
+    let review = review(&store, item)?;
+    assert_eq!(field(&review, Field::Title)?.alternatives.len(), 2);
+    let ghost = store.update_proposals(ItemId(99), &[]);
+    assert!(matches!(ghost, Err(StoreError::ItemNotFound(_))));
+    Ok(())
+}

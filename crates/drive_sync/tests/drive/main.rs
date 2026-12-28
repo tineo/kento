@@ -41,7 +41,7 @@ impl Extractor for ByName {
                 data,
             }],
             text: "relaves con mercurio".into(),
-            warnings: Vec::new(),
+            ..Extraction::default()
         })
     }
 }

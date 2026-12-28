@@ -3,7 +3,7 @@ use crate::domain::{BlankName, CollectionId, Field, FileId, ItemId, Source};
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum StoreError {
-    #[error("no existe el item {0}")]
+    #[error("no existe la obra {0}")]
     ItemNotFound(ItemId),
     #[error("no existe el archivo {0}")]
     FileNotFound(FileId),
@@ -11,13 +11,13 @@ pub enum StoreError {
     CollectionNotFound(CollectionId),
     #[error("ya existe la colección «{0}»")]
     CollectionExists(String),
-    #[error("el item {item} todavía tiene archivos ({files})")]
+    #[error("la obra {item} todavía tiene archivos ({files})")]
     ItemHasFiles { item: ItemId, files: u32 },
-    #[error("el item {0} se está comparando consigo mismo")]
+    #[error("la obra {0} se está comparando consigo misma")]
     SameItem(ItemId),
-    #[error("el item {0} no puede quedar confirmado sin título")]
+    #[error("la obra {0} no puede quedar confirmada sin título")]
     MissingTitle(ItemId),
-    #[error("{} no propuso «{}» para el item {item}", by.as_str(), field.as_str())]
+    #[error("{} no propuso «{}» para la obra {item}", by.as_str(), field.as_str())]
     NoProposal {
         item: ItemId,
         field: Field,

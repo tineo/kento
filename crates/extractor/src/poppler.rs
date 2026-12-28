@@ -24,7 +24,10 @@ impl Default for Poppler {
 
 #[derive(Debug, thiserror::Error)]
 pub enum PopplerError {
-    #[error("no se encontró el programa «{0}»: instala Poppler (paquete «poppler-utils»)")]
+    #[error(
+        "falta «{0}», que es parte de Poppler. Se instala con `brew install poppler` en Mac \
+         o `sudo apt install poppler-utils` en Ubuntu y Debian"
+    )]
     Missing(&'static str),
     #[error("no se pudo ejecutar «{program}»")]
     Failed {

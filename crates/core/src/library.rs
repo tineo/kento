@@ -33,11 +33,21 @@ pub enum Ingested {
         file: FileId,
         /// Lo que no salió bien al extraer, para mostrarlo.
         warnings: Vec<String>,
+        /// Si algún servicio no contestó: ver [`Library::refresh`].
+        incomplete: bool,
         /// Otros items que podrían ser la misma obra.
         matches: Vec<Match>,
     },
     /// Ese mismo PDF ya estaba. No se tocó nada.
     Duplicate(FileRecord),
+}
+
+/// Resultado de [`Library::refresh`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Refreshed {
+    pub warnings: Vec<String>,
+    /// Si tampoco esta vez contestaron todos los servicios.
+    pub incomplete: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -179,6 +189,7 @@ impl Library {
             proposals,
             text,
             warnings,
+            incomplete,
         } = extractor
             .extract(copy.path())
             .map_err(LibraryError::Extract)?;
@@ -203,11 +214,36 @@ impl Library {
                 item,
                 file,
                 warnings,
+                incomplete,
                 matches: self.store.matches(item)?,
             },
             // Otro proceso lo añadió entretanto. Su copia y la nuestra son la misma.
             AddEntry::Duplicate(existing) => Ingested::Duplicate(existing),
         })
+    }
+
+    /// Vuelve a leer los PDF de un item y a preguntar por él. Sirve si algún servicio no
+    /// contestó al añadirlo. Lo que alguien haya cambiado se respeta: ver
+    /// [`Store::update_proposals`].
+    pub fn refresh(
+        &mut self,
+        item: ItemId,
+        extractor: &dyn Extractor,
+    ) -> Result<Refreshed, LibraryError> {
+        let found = self.store.item(item)?;
+        let mut proposals = Vec::new();
+        let mut refreshed = Refreshed::default();
+        for file in found.ok_or(StoreError::ItemNotFound(item))?.files {
+            let extraction = extractor
+                .extract(&self.intact_path(&file)?)
+                .map_err(LibraryError::Extract)?;
+            self.store.set_file_text(file.id, &extraction.text)?;
+            proposals = Proposal::combine(proposals, extraction.proposals);
+            refreshed.warnings.extend(extraction.warnings);
+            refreshed.incomplete |= extraction.incomplete;
+        }
+        self.store.update_proposals(item, &proposals)?;
+        Ok(refreshed)
     }
 
     /// Copia el PDF a un archivo temporal de la biblioteca y comprueba que sigue

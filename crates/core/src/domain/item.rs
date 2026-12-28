@@ -109,6 +109,19 @@ pub struct Item {
     pub updated_at: DateTime<Utc>,
 }
 
+impl Item {
+    pub fn summary(&self) -> ItemSummary {
+        ItemSummary {
+            id: self.id,
+            item_type: self.data.item_type,
+            review_status: self.review_status,
+            title: self.data.title.clone(),
+            year: self.data.date.map(PartialDate::year),
+            authors: self.data.authors.clone(),
+        }
+    }
+}
+
 /// Lo justo para mostrar un item en una lista.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemSummary {
