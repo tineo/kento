@@ -143,9 +143,9 @@ pub fn with_causes(error: &dyn Error) -> String {
 
 #[cfg(test)]
 mod tests {
-    use kento_core::Field;
+    use kento_core::{BlankName, Contributor, Field, ItemId, ItemSummary, ItemType, ReviewStatus};
 
-    use super::{field, label, shorten, value, wrap};
+    use super::{byline, field, label, shorten, value, wrap};
 
     #[test]
     fn fields_are_found_by_what_is_shown() {
@@ -158,11 +158,42 @@ mod tests {
     }
 
     #[test]
+    fn a_byline_says_what_is_known() -> Result<(), BlankName> {
+        let ana = Contributor::person(Some("Ana"), "Paz")?;
+        let who = Contributor::literal("OMS")?;
+        for (authors, year, expected) in [
+            (vec![], None, "sin autor ni fecha"),
+            (vec![], Some(2021), "2021"),
+            (vec![ana.clone()], None, "Paz"),
+            (
+                vec![ana.clone(), who.clone()],
+                Some(2021),
+                "Paz y OMS, 2021",
+            ),
+            (vec![who, ana.clone(), ana], Some(2021), "OMS y 2 más, 2021"),
+        ] {
+            let item = ItemSummary {
+                id: ItemId(1),
+                item_type: ItemType::Article,
+                review_status: ReviewStatus::Draft,
+                title: None,
+                year,
+                authors,
+            };
+            assert_eq!(byline(&item), expected);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn long_lists_and_texts_are_cut() {
         let people: Vec<String> = (1..=13).map(|n| format!("P{n}")).collect();
         assert!(value(Field::Authors, &people.join("; ")).ends_with("P9; P10… y 3 más"));
         assert_eq!(value(Field::Authors, "Paz, Ana; OMS"), "Paz, Ana; OMS");
         assert_eq!(value(Field::ItemType, "thesis"), "tesis");
+        // Un resumen hay que leerlo entero para darlo por bueno.
+        let abstract_text = "palabra ".repeat(300);
+        assert_eq!(value(Field::Abstract, &abstract_text), abstract_text);
         assert_eq!(
             (shorten("añadir más", 6), shorten("añadir", 6)),
             ("añadir…".into(), "añadir".into())

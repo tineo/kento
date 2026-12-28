@@ -232,6 +232,11 @@ fn a_work_can_be_asked_about_again() -> TestResult {
     };
     assert_eq!(title(&bench.library)?.as_deref(), Some("MINERÍA EN PUNO"));
 
+    // OpenAlex sigue sin contestar: hay que saberlo para insistir.
+    let refreshed = bench.library.refresh(item, &scripted(complete.clone()))?;
+    assert!(refreshed.incomplete);
+    assert_eq!(refreshed.warnings, ["OpenAlex no respondió"]);
+
     let mut answered = complete;
     answered.warnings.clear();
     answered.incomplete = false;

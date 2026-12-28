@@ -4,6 +4,7 @@ set -eu
 
 kento=$1
 folder=$(mktemp -d)
+trap 'rm -rf "$folder"' EXIT
 export KENTO_LIBRARY="$folder/biblioteca"
 
 cat > "$folder/prueba.pdf" <<'PDF'
