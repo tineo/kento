@@ -1,1 +1,5 @@
 /target
+
+# Credenciales de Google: no deben salir de tu equipo.
+client_secret*.json
+credenciales*.json
