@@ -17,8 +17,8 @@ En Linux (x86_64 y ARM) y en Mac con Apple Silicon (M1 o posterior):
 curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
 ```
 
-El paquete para Mac sale un poco después que los de Linux: si todavía no está, el instalador lo
-dice. Mientras tanto, o en un Mac con Intel, se compila en un par de minutos con
+El paquete para Mac puede salir unas horas después que los de Linux: si todavía no está, el
+instalador lo dice. Mientras tanto, o en un Mac con Intel, se compila en un par de minutos con
 [Rust](https://rustup.rs):
 
 ```sh
