@@ -1,0 +1,21 @@
+[package]
+name = "kento-core"
+description = "Modelo de la biblioteca de Kento y su base SQLite local"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+percent-encoding.workspace = true
+rusqlite.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
