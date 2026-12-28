@@ -1,0 +1,24 @@
+[package]
+name = "kento-extractor"
+description = "Lee la metadata de un PDF y la completa con Crossref, OpenAlex y arXiv, sin IA"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+kento-core.workspace = true
+lazy-regex.workspace = true
+percent-encoding.workspace = true
+reqwest.workspace = true
+roxmltree.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+unicode-normalization.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
