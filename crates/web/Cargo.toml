@@ -25,7 +25,9 @@ tower.workspace = true
 tower-http.workspace = true
 
 [dev-dependencies]
+flate2.workspace = true
 reqwest.workspace = true
+rquickjs.workspace = true
 sha2.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 

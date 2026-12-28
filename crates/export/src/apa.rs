@@ -204,7 +204,8 @@ fn reference(data: &ItemData, edition: Edition) -> Vec<Piece> {
     let mut pieces: Vec<Piece> = Vec::new();
     for mut part in parts {
         // Cada parte acaba en punto, salvo que ya acabe en uno o en un signo que hace de punto.
-        let closed = (part.last()).is_some_and(|(text, _)| text.ends_with(['.', '?', '!', '…']));
+        let closed =
+            (part.last()).is_some_and(|(text, _)| text.ends_with(['.', '?', '!', '…', ':']));
         part.push(plain(if closed { " " } else { ". " }));
         pieces.extend(part);
     }

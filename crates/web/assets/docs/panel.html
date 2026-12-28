@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Kento</title>
+<base target="_blank">
+<style>
+  :root {
+    --ink: #1a2029;
+    --ink-soft: #59636f;
+    --line: #dbe0de;
+    --accent: #26407c;
+    --accent-soft: #e7ecf7;
+    --bad: #a92f35;
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100vh; margin: 0; background: #fff; color: var(--ink); }
+  h1, p, ul, ol { margin: 0; padding: 0; }
+  ul { list-style: none; }
+  button, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  button { padding: .4rem .7rem; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
+  button:hover { border-color: var(--ink-soft); }
+  .primary, .primary:hover { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .quiet { padding: .1rem .3rem; border-color: transparent; background: none; color: var(--accent); }
+  .quiet:hover { border-color: transparent; background: var(--accent-soft); }
+  input[type=search], input[type=text], textarea { width: 100%; padding: .4rem .55rem; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+  .busy button, .busy label { opacity: .55; cursor: progress; }
+
+  #bring { display: grid; align-content: start; justify-items: start; gap: .8rem; padding: 1rem; overflow: auto; }
+  h1 { font: 600 1.2rem/1.3 Georgia, "Noto Serif", serif; }
+  ol { display: grid; gap: .4rem; padding-left: 1.2rem; }
+  textarea { height: 5rem; resize: none; }
+
+  #library { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+  .tools { padding: .7rem; border-bottom: 1px solid var(--line); }
+  #works { overflow: auto; }
+  #works li { border-bottom: 1px solid var(--line); }
+  #works li.open { background: var(--accent-soft); }
+  .work { display: block; width: 100%; padding: .6rem .7rem; border: 0; border-radius: 0; background: none; text-align: left; overflow-wrap: anywhere; }
+  .work:focus-visible { outline-offset: -2px; }
+  .title { display: -webkit-box; overflow: hidden; font: 500 .95rem/1.35 Georgia, "Noto Serif", serif; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .open .title { -webkit-line-clamp: none; }
+  .byline { display: block; color: var(--ink-soft); font-size: .85rem; }
+  .cite { display: grid; gap: .45rem; padding: 0 .7rem .7rem; }
+  .cite label { display: flex; align-items: center; gap: .5rem; color: var(--ink-soft); font-size: .9rem; }
+  .cite button { overflow-wrap: anywhere; }
+  .nothing { padding: 1rem .7rem; color: var(--ink-soft); }
+
+  footer { display: grid; gap: .6rem; padding: .7rem; border-top: 1px solid var(--line); }
+  #message { min-height: 1.45em; font-size: .9rem; overflow-wrap: anywhere; }
+  #message.wrong { color: var(--bad); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  .editions { display: flex; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 4px; }
+  .editions legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .editions label { padding: .25rem .6rem; border-radius: 3px; cursor: pointer; }
+  .editions label:has(:checked) { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .editions label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .editions input { position: absolute; opacity: 0; }
+</style>
+</head>
+<body>
+<main id="bring" hidden>
+  <h1>Trae tus obras</h1>
+  <ol>
+    <li>En Kento, abre <b>Google Docs</b> y pulsa <b>Copiar mis obras</b>.</li>
+    <li>Pégalas aquí:</li>
+  </ol>
+  <textarea id="paste" aria-label="Pega aquí tus obras" placeholder="Pega aquí, con ⌘V o Ctrl+V"></textarea>
+  <button type="button" class="quiet" id="cancel">Cancelar</button>
+</main>
+<main id="library" hidden>
+  <div class="tools">
+    <input type="search" id="search" placeholder="Buscar una obra" aria-label="Buscar por título, autor o año" autocomplete="off">
+  </div>
+  <ul id="works"></ul>
+</main>
+<footer>
+  <p id="message" role="status">Abriendo…</p>
+  <div class="row" id="settings" hidden>
+    <fieldset class="editions">
+      <legend>Edición de APA</legend>
+      <label><input type="radio" name="edition" value="apa7">APA 7</label>
+      <label><input type="radio" name="edition" value="apa6">APA 6</label>
+    </fieldset>
+    <button type="button" class="quiet" id="renew">Traer obras</button>
+  </div>
+  <button type="button" class="primary" id="update" hidden>Actualizar bibliografía</button>
+</footer>
+<script>
+  // Va dentro del código que se pega en Apps Script, entre acentos graves: aquí no puede haber
+  // ninguno, ni dólares seguidos de una llave.
+
+  /** Cuántas obras se enseñan a la vez. */
+  const SHOWN = 50;
+
+  const $ = (id) => document.getElementById(id);
+  let panel = { edition: 'apa7', works: [] };
+  let open = null;
+  let busy = false;
+
+  /** Crea un elemento. El texto va siempre como texto, nunca como HTML. */
+  function h(tag, props, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter(Boolean));
+    return node;
+  }
+
+  function say(text, wrong = false) {
+    $('message').textContent = text;
+    $('message').className = wrong ? 'wrong' : '';
+  }
+
+  /** Pide algo al documento. Hasta que conteste, no se puede pedir otra cosa. */
+  function ask(doing, name, args, done) {
+    if (busy) return;
+    const wait = (waiting) => {
+      busy = waiting;
+      document.body.classList.toggle('busy', waiting);
+    };
+    wait(true);
+    say(doing);
+    google.script.run
+      .withSuccessHandler((answer) => {
+        wait(false);
+        if (answer.problem) say(answer.problem, true);
+        else done(answer);
+      })
+      .withFailureHandler((error) => {
+        wait(false);
+        say('Google no lo hizo: ' + error.message + ' Si tienes abiertas varias cuentas de Google, prueba solo con la de este documento.', true);
+      })[name](...args);
+  }
+
+  // Las obras ---------------------------------------------------------------------------------
+
+  const plain = (text) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+  function show(next) {
+    panel = next;
+    for (const work of panel.works) work.words = plain([work.title, work.authors, work.year].join(' '));
+    const some = panel.works.length > 0;
+    $('bring').hidden = some;
+    $('cancel').hidden = !some;
+    for (const id of ['library', 'settings', 'update']) $(id).hidden = !some;
+    document.querySelector('[name=edition][value=' + panel.edition + ']').checked = true;
+    say('');
+    if (some) list();
+    else $('paste').focus();
+  }
+
+  function list() {
+    const words = plain($('search').value).split(/\s+/).filter(Boolean);
+    const found = panel.works.filter((work) => words.every((word) => work.words.includes(word)));
+    // Si solo queda una, es la que se busca.
+    if (words.length && found.length === 1) open = found[0].code;
+    const rest = found.length - SHOWN;
+    $('works').replaceChildren(
+      ...found.slice(0, SHOWN).map(row),
+      ...(found.length ? [] : [h('li', { className: 'nothing' }, 'Nada con esas palabras.')]),
+      ...(rest > 0 ? [h('li', { className: 'nothing' }, 'Y ' + rest + ' más. Escribe algo del título o del autor.')] : []),
+    );
+  }
+
+  function row(work) {
+    const isOpen = work.code === open;
+    const names = (panel.edition === 'apa6' && work.first) || work.names;
+    // Sin autor se cita por el título, que aquí sería repetirlo.
+    const who = work.names.includes(work.title) ? 'Sin autor' : work.names;
+    const page = isOpen && h('input', { type: 'text', id: 'page', placeholder: 'opcional', autocomplete: 'off' });
+    const cite = (narrative) => ask('Poniendo la cita…', 'insertCitation', [work.code, page.value, narrative], ({ citation }) => {
+      say('Puesta: ' + citation);
+      page.value = '';
+    });
+    if (page) {
+      page.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') cite(false);
+      });
+    }
+    const button = h('button', { type: 'button', className: 'work', onclick: () => choose(isOpen ? null : work.code) },
+      h('span', { className: 'title' }, work.title),
+      h('span', { className: 'byline' }, [who, work.year, work.kind, work.draft && 'sin confirmar'].filter(Boolean).join(' · ')));
+    button.setAttribute('aria-expanded', String(isOpen));
+    return h('li', { className: isOpen ? 'open' : '' }, button, isOpen && h('div', { className: 'cite' },
+      h('label', null, 'Página ', page),
+      h('button', { type: 'button', className: 'primary', onclick: () => cite(false) }, '(' + names + ', ' + work.year + ')'),
+      h('button', { type: 'button', onclick: () => cite(true) }, names + ' (' + work.year + ')')));
+  }
+
+  function choose(code) {
+    open = code;
+    list();
+    const button = document.querySelector('.open .work');
+    if (button) button.focus();
+  }
+
+  $('search').addEventListener('input', () => {
+    open = null;
+    list();
+  });
+  // Con el teclado: buscar, Intro, la página si hace falta, e Intro.
+  $('search').addEventListener('keydown', (event) => {
+    const first = document.querySelector('.work');
+    if (event.key !== 'Enter' || !first) return;
+    if (!$('page')) first.click();
+    $('page').focus();
+  });
+
+  // Traerlas de Kento ----------------------------------------------------------------------------
+
+  function bring(text) {
+    $('paste').value = '';
+    ask('Guardando tus obras…', 'saveWorks', [text], (next) => {
+      show(next);
+      if (next.works.length) say(next.works.length === 1 ? 'Ya puedes citar tu obra.' : 'Ya puedes citar tus ' + next.works.length + ' obras.');
+    });
+  }
+
+  $('paste').addEventListener('paste', (event) => {
+    event.preventDefault();
+    bring(event.clipboardData.getData('text'));
+  });
+  $('paste').addEventListener('input', () => bring($('paste').value));
+  $('renew').addEventListener('click', () => {
+    $('bring').hidden = false;
+    $('library').hidden = true;
+    $('paste').focus();
+  });
+  $('cancel').addEventListener('click', () => {
+    $('bring').hidden = true;
+    $('library').hidden = false;
+  });
+
+  // La bibliografía ------------------------------------------------------------------------------
+
+  function update() {
+    ask('Actualizando… En un documento largo tarda un poco.', 'updateDocument', [panel.edition], ({ cited, notes }) => {
+      const done = cited === 0
+        ? 'Todavía no hay ninguna cita.'
+        : 'Bibliografía al día: ' + cited + (cited === 1 ? ' obra citada.' : ' obras citadas.');
+      say([done, ...notes].join(' '));
+    });
+  }
+
+  $('update').addEventListener('click', update);
+  for (const option of document.querySelectorAll('[name=edition]')) {
+    option.addEventListener('change', () => {
+      if (busy) {
+        document.querySelector('[name=edition][value=' + panel.edition + ']').checked = true;
+        return;
+      }
+      panel.edition = option.value;
+      list();
+      update();
+    });
+  }
+
+  ask('Abriendo…', 'readPanel', [], show);
+</script>
+</body>
+</html>

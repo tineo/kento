@@ -22,6 +22,14 @@ use tokio::runtime::Runtime;
 
 pub use error::WebError;
 
+/// El panel de Kento para Google Docs. Se pega en el documento, y allí es quien pone las citas.
+pub const DOCS_PANEL: &str = concat!(
+    include_str!("../assets/docs/panel.gs"),
+    "\nconst PANEL = String.raw`",
+    include_str!("../assets/docs/panel.html"),
+    "`;\n"
+);
+
 /// Lo que comparten todas las peticiones.
 struct App {
     root: PathBuf,
