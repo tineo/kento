@@ -35,6 +35,6 @@ pub use domain::{
 pub use extract::{Extraction, Extractor, ExtractorError};
 pub use library::{Ingested, Library, LibraryError};
 pub use store::{
-    AddEntry, AddFile, Alternative, FieldReview, ItemFilter, Match, MatchReason, NewEntry, Review,
-    SearchHit, SnippetPart, Store, StoreError, UnsplitName,
+    AddEntry, AddFile, Alternative, DatabaseCopy, FieldReview, ItemFilter, Match, MatchReason,
+    NewEntry, Review, SearchHit, SnippetPart, Store, StoreError, UnsplitName,
 };

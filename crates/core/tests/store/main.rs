@@ -1,5 +1,6 @@
 //! Pruebas de `Store` a través de su API pública y sobre una base SQLite real.
 
+mod backup;
 mod files;
 mod items;
 mod labels;

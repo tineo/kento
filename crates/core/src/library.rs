@@ -14,7 +14,8 @@ use crate::{
     store::{AddEntry, Match, NewEntry, Store, StoreError},
 };
 
-/// Carpeta de los PDF dentro de la biblioteca.
+/// La base y la carpeta de los PDF, dentro de la biblioteca.
+const DATABASE: &str = "kento.db";
 const FILES: &str = "files";
 
 /// Una biblioteca en disco: una carpeta con la base y las copias de los PDF.
@@ -50,6 +51,10 @@ pub enum LibraryError {
     NotAPdf(PathBuf),
     #[error("«{}» cambió mientras se leía", .0.display())]
     Changed(PathBuf),
+    #[error("«{}» ya no es el PDF que se añadió", .0.display())]
+    Altered(PathBuf),
+    #[error("en «{}» ya hay una biblioteca", .0.display())]
+    AlreadyExists(PathBuf),
     #[error("no se pudo extraer la metadata")]
     Extract(#[source] ExtractorError),
     #[error(transparent)]
@@ -59,15 +64,39 @@ pub enum LibraryError {
 impl Library {
     /// Abre la biblioteca de esa carpeta, o la crea si no existe.
     pub fn open(root: &Path) -> Result<Self, LibraryError> {
-        let files = root.join(FILES);
-        fs::create_dir_all(&files).map_err(|source| LibraryError::Write {
-            path: files,
-            source,
-        })?;
+        create_folder(&root.join(FILES))?;
         Ok(Self {
-            store: Store::open(&root.join("kento.db"))?,
+            store: Store::open(&root.join(DATABASE))?,
             root: root.to_owned(),
         })
+    }
+
+    /// Si en esa carpeta ya hay una biblioteca.
+    pub fn exists(root: &Path) -> bool {
+        root.join(DATABASE).exists()
+    }
+
+    /// Crea en `root` la biblioteca de la que salió `snapshot`, una copia hecha con
+    /// [`Store::snapshot`]. Sus PDF hay que recuperarlos aparte, con [`Library::put_file`].
+    pub fn restore(root: &Path, snapshot: &mut dyn Read) -> Result<Self, LibraryError> {
+        if Self::exists(root) {
+            return Err(LibraryError::AlreadyExists(root.to_owned()));
+        }
+        create_folder(root)?;
+        let database = root.join(DATABASE);
+        // Se prepara aparte: si algo falla, no queda una biblioteca a medias.
+        let failed = |source| LibraryError::Write {
+            path: database.clone(),
+            source,
+        };
+        let folder = tempfile::tempdir_in(root).map_err(failed)?;
+        let copy = folder.path().join(DATABASE);
+        File::create_new(&copy)
+            .and_then(|mut file| io::copy(snapshot, &mut file))
+            .map_err(failed)?;
+        Store::open(&copy)?.rebuild_search()?;
+        fs::rename(&copy, &database).map_err(failed)?;
+        Self::open(root)
     }
 
     pub const fn store(&self) -> &Store {
@@ -78,9 +107,57 @@ impl Library {
         &mut self.store
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Dónde está un archivo de la biblioteca en este equipo.
     pub fn path_of(&self, file: &LibraryPath) -> PathBuf {
         self.root.join(file.as_str())
+    }
+
+    /// Dónde está un archivo, tras comprobar que sigue siendo el que se añadió.
+    pub fn intact_path(&self, file: &FileRecord) -> Result<PathBuf, LibraryError> {
+        let path = self.path_of(&file.relative_path);
+        match fingerprint(&path, |_| Ok(())) {
+            Ok(found) if found.sha256 == file.sha256 => Ok(path),
+            Ok(_) | Err(LibraryError::NotAPdf(_)) => Err(LibraryError::Altered(path)),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Un archivo temporal de la biblioteca, para bajar un PDF antes de darle su sitio.
+    pub fn temporary_file(&self) -> Result<NamedTempFile, LibraryError> {
+        let folder = self.root.join(FILES);
+        tempfile::Builder::new()
+            .suffix(".pdf")
+            .tempfile_in(&folder)
+            .map_err(|source| LibraryError::Write {
+                path: folder,
+                source,
+            })
+    }
+
+    /// Pone en su sitio un PDF que faltaba en este equipo, si es el que se añadió. Lo que
+    /// ya hubiera ahí no se toca.
+    pub fn put_file(&self, file: &FileRecord, pdf: NamedTempFile) -> Result<(), LibraryError> {
+        let path = self.path_of(&file.relative_path);
+        match fingerprint(pdf.path(), |_| Ok(())) {
+            Ok(found) if found.sha256 == file.sha256 => {}
+            Ok(_) | Err(LibraryError::NotAPdf(_)) => return Err(LibraryError::Altered(path)),
+            Err(error) => return Err(error),
+        }
+        if let Some(folder) = path.parent() {
+            create_folder(folder)?;
+        }
+        let placed = pdf.as_file().sync_all().and_then(|()| {
+            let placed = pdf.persist_noclobber(&path);
+            placed.map_err(|error| error.error)
+        });
+        match placed {
+            Ok(_) => Ok(()),
+            Err(source) => Err(LibraryError::Write { path, source }),
+        }
     }
 
     /// Copia un PDF a la biblioteca y crea su item, como borrador, con lo que
@@ -136,15 +213,11 @@ impl Library {
     /// Copia el PDF a un archivo temporal de la biblioteca y comprueba que sigue
     /// siendo el que se leyó: podría estar aún descargándose.
     fn copy(&self, pdf: &Path, expected: Fingerprint) -> Result<NamedTempFile, LibraryError> {
-        let folder = self.root.join(FILES);
+        let mut copy = self.temporary_file()?;
         let failed = |source| LibraryError::Write {
-            path: folder.clone(),
+            path: self.root.join(FILES),
             source,
         };
-        let mut copy = tempfile::Builder::new()
-            .suffix(".pdf")
-            .tempfile_in(&folder)
-            .map_err(failed)?;
         let copied = fingerprint(pdf, |bytes| copy.write_all(bytes).map_err(failed))?;
         if copied != expected {
             return Err(LibraryError::Changed(pdf.to_owned()));
@@ -171,17 +244,23 @@ impl Library {
                 name = format!("{hex}-{attempt}.pdf");
                 continue;
             }
-            let failed = |source| LibraryError::Write {
-                path: path.clone(),
-                source,
-            };
             if let Some(folder) = path.parent() {
-                fs::create_dir_all(folder).map_err(failed)?;
+                create_folder(folder)?;
             }
-            copy.persist(&path).map_err(|error| failed(error.error))?;
+            copy.persist(&path).map_err(|error| LibraryError::Write {
+                path,
+                source: error.error,
+            })?;
             return Ok(place);
         }
     }
+}
+
+fn create_folder(path: &Path) -> Result<(), LibraryError> {
+    fs::create_dir_all(path).map_err(|source| LibraryError::Write {
+        path: path.to_owned(),
+        source,
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

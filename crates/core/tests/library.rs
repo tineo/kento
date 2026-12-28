@@ -4,6 +4,7 @@ use std::{
     cell::{Cell, RefCell},
     error::Error,
     fs,
+    io::Write,
     path::{Path, PathBuf},
 };
 
@@ -295,5 +296,96 @@ fn an_unregistered_copy_is_reused() -> TestResult {
     bench.library.ingest(&pdf, &Scripted::default())?;
     assert_eq!(bench.only_file()?.relative_path, record.relative_path);
     assert_eq!(bench.stored()?.len(), 1);
+    Ok(())
+}
+
+/// Restaurar en otro equipo: primero la base y luego los PDF que faltan.
+#[test]
+fn a_library_is_rebuilt_from_a_copy_of_its_database() -> TestResult {
+    let mut bench = Bench::new()?;
+    let pdf = bench.write("tesis.pdf", "%PDF-1.4 tesis")?;
+    let extractor = Scripted {
+        extraction: thesis_seen_by_two_sources()?,
+        ..Scripted::default()
+    };
+    bench.library.ingest(&pdf, &extractor)?;
+    let file = bench.only_file()?;
+    let copy = bench.folder.path().join("copia.db");
+    bench.library.store().snapshot(&copy)?;
+
+    let root = bench.folder.path().join("otro equipo/biblioteca");
+    let restored = Library::restore(&root, &mut fs::File::open(&copy)?)?;
+    let store = restored.store();
+    assert_eq!(store.files()?, std::slice::from_ref(&file));
+    // El índice viajó vacío y se rehízo, con la metadata y con el texto del PDF.
+    assert_eq!(store.search("mineria nunez mercurio", 5)?.len(), 1);
+    let again = bench.folder.path().join("otra copia.db");
+    store.snapshot(&again)?;
+    assert!(
+        fs::read(again)? == fs::read(&copy)?,
+        "son la misma biblioteca"
+    );
+
+    assert!(matches!(
+        restored.intact_path(&file),
+        Err(LibraryError::Read { .. })
+    ));
+    let pdf_from = |content: &str| -> TestResult<_> {
+        let mut pdf = restored.temporary_file()?;
+        pdf.write_all(content.as_bytes())?;
+        Ok(pdf)
+    };
+    for wrong in ["%PDF-1.4 otra", "<html>no es un PDF", ""] {
+        assert!(matches!(
+            restored.put_file(&file, pdf_from(wrong)?),
+            Err(LibraryError::Altered(_))
+        ));
+    }
+    let place = restored.path_of(&file.relative_path);
+    assert!(!place.exists());
+    restored.put_file(&file, pdf_from("%PDF-1.4 tesis")?)?;
+    assert_eq!(restored.intact_path(&file)?, place);
+
+    // Lo que alguien anotó en su sitio no se pisa, pero se nota.
+    fs::write(&place, "%PDF-1.4 tesis anotada")?;
+    assert!(
+        matches!(restored.intact_path(&file), Err(LibraryError::Altered(path)) if path == place)
+    );
+    assert!(
+        restored
+            .put_file(&file, pdf_from("%PDF-1.4 tesis")?)
+            .is_err()
+    );
+    assert_eq!(fs::read_to_string(&place)?, "%PDF-1.4 tesis anotada");
+    fs::write(&place, "")?;
+    assert!(matches!(
+        restored.intact_path(&file),
+        Err(LibraryError::Altered(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn restoring_never_replaces_a_library() -> TestResult {
+    let bench = Bench::new()?;
+    let copy = bench.folder.path().join("copia.db");
+    bench.library.store().snapshot(&copy)?;
+    let restore = |root: &Path, from: &Path| -> TestResult<Result<Library, LibraryError>> {
+        Ok(Library::restore(root, &mut fs::File::open(from)?))
+    };
+    let root = bench.folder.path().join("mi biblioteca");
+    assert!(
+        matches!(restore(&root, &copy)?, Err(LibraryError::AlreadyExists(path)) if path == root)
+    );
+
+    // Una copia rota no deja nada a medias, y se puede volver a intentar.
+    let broken = bench.write("rota.db", &"no es una base ".repeat(100))?;
+    let root = bench.folder.path().join("nueva");
+    assert!(matches!(
+        restore(&root, &broken)?,
+        Err(LibraryError::Store(_))
+    ));
+    assert_eq!(fs::read_dir(&root)?.count(), 0);
+    assert!(restore(&root, &copy)?.is_ok());
     Ok(())
 }

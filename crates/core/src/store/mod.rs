@@ -1,5 +1,6 @@
 //! La base SQLite de la biblioteca.
 
+mod backup;
 mod entry;
 mod error;
 mod files;
@@ -15,6 +16,7 @@ use std::{path::Path, time::Duration};
 
 use rusqlite::{Connection, ErrorCode, Transaction, TransactionBehavior};
 
+pub use backup::DatabaseCopy;
 pub use entry::{AddEntry, NewEntry};
 pub use error::StoreError;
 pub use files::AddFile;
@@ -29,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0001_init.sql"),
     include_str!("../../migrations/0002_proposals.sql"),
     include_str!("../../migrations/0003_distinct_items.sql"),
+    include_str!("../../migrations/0004_database_copy.sql"),
 ];
 
 /// La biblioteca: items, archivos, colecciones, etiquetas y búsqueda.

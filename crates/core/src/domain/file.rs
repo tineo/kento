@@ -1,6 +1,11 @@
-use std::{fmt, num::NonZeroU64};
+use std::{
+    fmt,
+    io::{self, Read},
+    num::NonZeroU64,
+};
 
 use chrono::{DateTime, Utc};
+use sha2::{Digest, Sha256 as Hasher};
 
 use super::{FileId, ItemId, text_enum};
 
@@ -40,6 +45,13 @@ pub struct FileRecord {
     pub created_at: DateTime<Utc>,
 }
 
+impl FileRecord {
+    /// Si falta subirlo a Drive, o si lo que se subió es otra cosa.
+    pub fn needs_upload(&self) -> bool {
+        self.sync_status != SyncStatus::Synced || self.drive_uploaded_sha256 != Some(self.sha256)
+    }
+}
+
 /// Huella del contenido de un archivo.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Sha256([u8; 32]);
@@ -51,6 +63,20 @@ pub struct InvalidSha256(String);
 impl Sha256 {
     pub const fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(bytes)
+    }
+
+    /// La huella de todo lo que se lea de `content`.
+    pub fn of(content: &mut dyn Read) -> io::Result<Self> {
+        let mut hasher = Hasher::new();
+        let mut buffer = vec![0; 64 * 1024];
+        loop {
+            match content.read(&mut buffer) {
+                Ok(0) => return Ok(Self(hasher.finalize().into())),
+                Ok(read) => hasher.update(&buffer[..read]),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
     }
 
     /// Lee 64 cifras hexadecimales, en mayúsculas o minúsculas.
@@ -126,6 +152,7 @@ mod tests {
         let hex = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
         let sha = Sha256::parse(&hex.to_uppercase())?;
         assert_eq!(sha.to_string(), hex);
+        assert_eq!(Sha256::of(&mut std::io::empty()).ok(), Some(sha));
 
         let mut bytes = [0; 32];
         bytes[0] = 0x0a;

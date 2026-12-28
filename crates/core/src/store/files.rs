@@ -98,6 +98,12 @@ pub(super) fn with_content(
     .optional()
 }
 
+pub(super) fn all(conn: &Connection) -> rusqlite::Result<Vec<FileRecord>> {
+    conn.prepare_cached("SELECT * FROM files ORDER BY id")?
+        .query_map([], record_from_row)?
+        .collect()
+}
+
 pub(super) fn of_item(conn: &Connection, item: ItemId) -> rusqlite::Result<Vec<FileRecord>> {
     conn.prepare_cached("SELECT * FROM files WHERE item_id = ?1 ORDER BY id")?
         .query_map([item], record_from_row)?
