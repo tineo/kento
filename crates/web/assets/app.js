@@ -498,7 +498,7 @@ async function cite(work) {
 
   const render = () => {
     if (state.style === "latex") {
-      shown.replaceChildren(h("pre", null, bibtex.text.trim()), copyButton("Copiar", () => [bibtex.text], true));
+      shown.replaceChildren(h("pre", { tabIndex: 0 }, bibtex.text.trim()), copyButton("Copiar", () => [bibtex.text], true));
       return;
     }
     // La sexta edición nombra a todos la primera vez.

@@ -27,6 +27,7 @@
   .quiet { padding: .1rem .3rem; border-color: transparent; background: none; color: var(--accent); }
   .quiet:hover { border-color: transparent; background: var(--accent-soft); }
   input[type=search], input[type=text], textarea { width: 100%; padding: .4rem .55rem; border: 1px solid var(--line); border-radius: 4px; background: #fff; }
+  .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .busy button, .busy label { opacity: .55; cursor: progress; }
 
   #bring { display: grid; align-content: start; justify-items: start; gap: .8rem; padding: 1rem; overflow: auto; }
@@ -54,7 +55,6 @@
   #message.wrong { color: var(--bad); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
   .editions { display: flex; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 4px; }
-  .editions legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .editions label { padding: .25rem .6rem; border-radius: 3px; cursor: pointer; }
   .editions label:has(:checked) { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .editions label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -72,6 +72,7 @@
   <button type="button" class="quiet" id="cancel">Cancelar</button>
 </main>
 <main id="library" hidden>
+  <h1 class="unseen">Citar</h1>
   <div class="tools">
     <input type="search" id="search" placeholder="Buscar una obra" aria-label="Buscar por título, autor o año" autocomplete="off">
   </div>
@@ -81,7 +82,7 @@
   <p id="message" role="status">Abriendo…</p>
   <div class="row" id="settings" hidden>
     <fieldset class="editions">
-      <legend>Edición de APA</legend>
+      <legend class="unseen">Edición de APA</legend>
       <label><input type="radio" name="edition" value="apa7">APA 7</label>
       <label><input type="radio" name="edition" value="apa6">APA 6</label>
     </fieldset>

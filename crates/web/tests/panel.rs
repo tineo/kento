@@ -370,6 +370,25 @@ fn the_bibliography_goes_under_its_title() -> TestResult {
     Ok(())
 }
 
+/// Una línea del índice no es el título, aunque sea lo único que diga «Referencias».
+#[test]
+fn the_table_of_contents_is_not_taken_for_the_title() -> TestResult {
+    let docs = Docs::open(
+        &["Referencias", "Uno |."],
+        &[book("Ana Paz", 2020, "Agua")?],
+    )?;
+    docs.cite("Agua")?;
+    docs.update("apa7")?;
+    let expected = [
+        "Referencias",
+        "Uno (Paz, 2020).",
+        "# Referencias",
+        "Paz, A. (2020). *Agua*.",
+    ];
+    assert_eq!(docs.text()?, expected);
+    Ok(())
+}
+
 #[test]
 fn the_bibliography_follows_the_citations() -> TestResult {
     let works = [
@@ -550,6 +569,21 @@ fn works_that_could_be_confused_are_told_apart() -> TestResult {
         (
             vec![three("Eva Rey", "Zinc")?, three("Eva Rey", "Agua")?],
             vec!["(Paz et al., 2020b)", "(Paz et al., 2020a)"],
+        ),
+        (
+            vec![
+                three("Eva Rey", "Zinc")?,
+                three("Eva Rey; Ivo Sol", "Agua")?,
+            ],
+            vec!["(Paz, Zea y Rey, 2020)", "(Paz, Zea, Rey y Sol, 2020)"],
+        ),
+        // Si ya las distinguen las iniciales, el «et al.» se queda corto.
+        (
+            vec![
+                three("Eva Rey", "Zinc")?,
+                book("Luis Paz; Eva Zea; Ivo Sol", 2020, "Agua")?,
+            ],
+            vec!["(A. Paz et al., 2020)", "(L. Paz et al., 2020)"],
         ),
         // Dos personas con el mismo apellido, aunque sean de otro año.
         (
@@ -881,7 +915,7 @@ fn citations_are_found_all_over_the_document() -> TestResult {
         const note = new Footnote([p('En la nota ④')]);
         Docs.open(
             new Tab(
-                [contents(p('Referencias')), new ListItem('Uno ①'), table(row(cell(p('')), cell(p('Celda ③')))), image],
+                [contents(p('Referencias')), new ListItem('Uno ①'), table(row(cell(p('')), cell(p('Celda ③')), cell(p('Referencias')))), image],
                 [note],
                 [new Tab([p('Otra pestaña ⑤')])],
             ),
@@ -904,6 +938,7 @@ fn citations_are_found_all_over_the_document() -> TestResult {
         "- Uno (Paz, Zea y Rey, 2020)",
         "",
         "Celda (Zea, 2021)",
+        "Referencias",
         "Una[imagen] imagen (Paz et al., 2020) al lado",
         "# Referencias",
         "Paz, A., Zea, L., y Rey, E. (2020). *Agua*.",
@@ -1023,5 +1058,89 @@ fn a_broken_link_does_not_stop_the_update() -> TestResult {
     let answer = docs.update("apa7")?;
     assert_eq!(answer["cited"], 1);
     assert_eq!(docs.text()?.len(), 3);
+    Ok(())
+}
+
+/// Quien escribe toca las citas de muchas formas sin querer cambiar lo que dicen.
+#[test]
+fn touching_a_citation_is_not_correcting_it() -> TestResult {
+    let works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Luis Zea", 2021, "Zinc")?,
+    ];
+    // Una palabra en negrita.
+    let docs = Docs::open(&["Uno |."], &works)?;
+    docs.cite("Agua")?;
+    docs.act("Docs.paragraphs()[0].editAsText().setBold(5, 7, true)")?;
+    let answer = docs.update("apa7")?;
+    assert_eq!(docs.text()?[0], "Uno (**Paz**, 2020).");
+    assert_eq!(answer["notes"], json!([]));
+
+    // El paréntesis que cierra, borrado al citar otra detrás.
+    let docs = Docs::open(&["Uno |."], &works)?;
+    docs.cite("Agua")?;
+    docs.act("Docs.erase(')')")?;
+    docs.click_after("2020")?;
+    docs.cite("Zinc")?;
+    assert_eq!(docs.text()?[0], "Uno (Paz, 2020 (Zea, 2021).");
+    docs.update("apa7")?;
+    assert_eq!(docs.text()?[0], "Uno (Paz, 2020) (Zea, 2021).");
+    Ok(())
+}
+
+/// El aspecto que se le dé a una cita se conserva cuando cambia lo que dice.
+#[test]
+fn a_rewritten_citation_keeps_its_looks() -> TestResult {
+    let mut works = [book("Ana Paz", 2020, "Agua")?];
+    let docs = Docs::open(&["Uno |."], &works)?;
+    docs.cite("Agua")?;
+    docs.act(
+        "const text = Docs.paragraphs()[0].editAsText();
+        text.setFontFamily(4, 14, 'Garamond').setForegroundColor(4, 14, '#333333').setItalic(4, 14, true)",
+    )?;
+    works[0] = book("Ana Paz", 2022, "Agua")?;
+    docs.bring(&works)?;
+    docs.update("apa7")?;
+    assert_eq!(docs.text()?[0], "Uno *(Paz, 2022)*.");
+    let looks = "[...new Set(Docs.paragraphs()[0].letters.slice(4, 15).map(({ font, color }) => `${font} ${color}`))]";
+    assert_eq!(docs.run(looks)?, json!(["Garamond #333333"]));
+    Ok(())
+}
+
+/// Una cita corregida no se lleva por delante a la que tiene pegada.
+#[test]
+fn a_corrected_citation_does_not_freeze_its_neighbour() -> TestResult {
+    let mut works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Luis Zea", 2021, "Zinc")?,
+    ];
+    let docs = Docs::open(&["Uno ◆ ●."], &works)?;
+    docs.cite_all(&[("◆", "Agua")])?;
+    docs.act("Docs.type('(', 'véase ')")?;
+    docs.cite_all(&[("●", "Zinc")])?;
+    assert_eq!(docs.text()?[0], "Uno (véase Paz, 2020) (Zea, 2021).");
+    // Pegadas del todo.
+    docs.act("Docs.paragraphs()[0].letters.splice(21, 1)")?;
+    works[1] = book("Luis Zea", 2022, "Zinc")?;
+    docs.bring(&works)?;
+    docs.update("apa7")?;
+    assert_eq!(docs.text()?[0], "Uno (véase Paz, 2020)(Zea, 2022).");
+    Ok(())
+}
+
+/// Con páginas, el autor se repite: «(Paz, 2019, p. 4, 2021)» no se entendería.
+#[test]
+fn years_are_not_joined_when_there_are_pages() -> TestResult {
+    let works = [
+        book("Ana Paz", 2019, "Agua")?,
+        book("Ana Paz", 2021, "Oro")?,
+    ];
+    let docs = Docs::open(&["Uno |."], &works)?;
+    docs.cite_as("Agua", "4", false)?;
+    docs.cite("Oro")?;
+    docs.cite_as("Agua", "9", false)?;
+    docs.update("apa7")?;
+    let expected = "Uno (Paz, 2019, p. 4; Paz, 2019, p. 9; Paz, 2021).";
+    assert_eq!(docs.text()?[0], expected);
     Ok(())
 }

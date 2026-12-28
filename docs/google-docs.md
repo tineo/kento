@@ -26,11 +26,13 @@ Se hace una vez por documento, desde el ordenador:
    - Elige tu cuenta.
    - Si avisa de que no ha verificado la aplicación, es porque el código está en tu propio
      documento y no en su tienda. Pulsa **Configuración avanzada** y luego **Ir a…**.
-   - Acepta. El permiso es para ver y cambiar **solo ese documento**.
+   - Acepta. El permiso es para ver y cambiar **solo ese documento**, y para enseñar el panel. Si
+     salen casillas, márcalas todas: con una sin marcar, no funciona.
    - Vuelve a elegir **Kento → Abrir el panel**.
 
-Si haces una copia del documento, el panel va incluido. Por eso puede venirte bien tener un
-documento vacío con el panel puesto, y copiarlo cada vez que empieces uno.
+Si haces una copia del documento, el panel va incluido: solo tendrás que dar permiso y traer tus
+obras. Por eso puede venirte bien guardar un documento vacío con el panel puesto, y copiarlo cada
+vez que empieces uno.
 
 ## Llevar tus obras al panel
 
@@ -93,8 +95,8 @@ vuelva a llevarla Kento, bórrala y cita de nuevo.
 - Cada cita enlaza con su obra: su DOI, su repositorio o, si no tiene, una búsqueda en Google
   Académico. No se nota al leer. Kento reconoce sus citas por ese enlace, así que no lo quites.
 - En un documento caben unas 1700 obras. Si tienes más, usa **Copiar solo las confirmadas**.
-- Funciona en el navegador del ordenador. En el móvil, Google no muestra estos paneles, aunque las
-  citas ya puestas se ven bien.
+- El panel funciona en el navegador del ordenador, no en la aplicación del móvil. Las citas ya puestas
+  se ven en todas partes.
 - Encuentra las citas del texto, las tablas y las notas al pie, pero no las de los encabezados ni
   los pies de página.
 - Quien pueda editar el documento también puede usar el panel, con las obras que hayas traído. Tus
@@ -110,6 +112,11 @@ y guardado.
 
 **«Google no lo hizo».** Suele pasar con varias cuentas de Google abiertas en el mismo navegador: el
 panel se confunde de cuenta. Abre el documento en una ventana privada y entra solo con la suya.
+
+**Dejaste un permiso sin marcar.** Entra en
+[las conexiones de tu cuenta](https://myaccount.google.com/connections), quita la de este proyecto
+(se llama como el proyecto de Apps Script, por ejemplo *Proyecto sin título*) y abre otra vez el
+panel.
 
 **Google no deja dar permiso.** En una cuenta de la universidad puede que el administrador no permita
 Apps Script. Prueba con una cuenta personal.

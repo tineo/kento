@@ -337,3 +337,25 @@ fn apa_has_the_citation_and_the_reference_already_written() -> TestResult {
     assert_eq!(preprint["codes"], json!([code("c")]));
     Ok(())
 }
+
+/// La sexta edición nombra a todos la primera vez, si son de tres a cinco.
+#[test]
+fn the_sixth_edition_names_up_to_five_authors() -> TestResult {
+    for (count, expected) in [
+        (2, Value::Null),
+        (3, json!("A, B y C")),
+        (5, json!("A, B, C, D y E")),
+        (6, Value::Null),
+    ] {
+        let authors = ["A", "B", "C", "D", "E", "F"].iter().take(count);
+        let authors = authors.map(|name| Contributor::person(Some("X"), name));
+        let data = ItemData {
+            authors: authors.collect::<Result<_, _>>()?,
+            ..article()?
+        };
+        let (store, ids) = library(&[data])?;
+        let work: Value = serde_json::from_str(&export(&store, &ids, Format::Apa)?.text)?;
+        assert_eq!(work["works"][0]["first"], expected);
+    }
+    Ok(())
+}
