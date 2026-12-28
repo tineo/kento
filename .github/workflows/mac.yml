@@ -1,9 +1,11 @@
 # Intenta compilar `kento` para los Mac con Apple Silicon (M1 o posterior), y añade el paquete a
 # una versión ya publicada.
 #
-# «Publicar versión» lo lanza al terminar, sin esperarlo: GitHub tiene pocos equipos de esos, y
-# el trabajo puede pasar un buen rato en cola. Para repetirlo: «Run workflow», en Actions.
+# «Publicar versión» lo lanza al terminar, sin esperarlo: GitHub tiene pocos equipos de esos y, si
+# en quince minutos no hay ninguno libre, se rinde. Entonces este flujo se vuelve a lanzar solo,
+# durante unas cuatro horas. Para intentarlo otro día: «Run workflow», en Actions.
 name: Paquete para Mac
+run-name: Paquete para Mac ${{ inputs.version }} (intento ${{ inputs.intento }})
 
 on:
   workflow_dispatch:
@@ -11,14 +13,16 @@ on:
       version:
         description: La versión, como 0.3.0. Vacía, la última publicada
         type: string
+      intento:
+        description: Cuántos intentos van, contando este. Lo lleva el propio flujo
+        type: number
+        default: 1
 
 permissions:
   contents: read
 
-# Un intento nuevo sustituye al que siga en cola.
 concurrency:
   group: ${{ github.workflow }}-${{ inputs.version }}
-  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: never
@@ -28,6 +32,8 @@ jobs:
     name: Compilar para Mac con Apple Silicon
     runs-on: macos-latest
     timeout-minutes: 30
+    # Quedarse sin Mac no es un fallo. De los que sí lo son avisa el trabajo siguiente.
+    continue-on-error: true
     outputs:
       etiqueta: ${{ steps.version.outputs.etiqueta }}
     steps:
@@ -76,21 +82,39 @@ jobs:
           path: kento-macos-arm64.tar.gz
           if-no-files-found: error
 
-  publicar:
-    name: Añadirlo a la versión
+  terminar:
+    name: Añadirlo a la versión, o volver a intentarlo
     needs: compilar
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: write # para añadirlo
+      actions: write # para volver a intentarlo
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ETIQUETA: ${{ needs.compilar.outputs.etiqueta }}
     steps:
+      # Sin etiqueta, no llegó ni a empezar.
+      - name: Volver a intentarlo
+        if: ${{ !needs.compilar.outputs.etiqueta }}
+        env:
+          VERSION: ${{ inputs.version }}
+          INTENTO: ${{ inputs.intento }}
+        run: |
+          if [ "$INTENTO" -ge 16 ]; then
+            echo "::error::No hubo ningún Mac libre en $INTENTO intentos. Prueba otro día."; exit 1
+          fi
+          echo "::notice::No hubo ningún Mac libre. Se vuelve a intentar, y van $INTENTO."
+          gh workflow run mac.yml --ref "$GITHUB_REF_NAME" --field version="$VERSION" \
+            --field intento=$((INTENTO + 1))
+      # Si empezó y no terminó, aquí falta el paquete, y se ve en rojo.
       - uses: actions/download-artifact@v8
+        if: ${{ needs.compilar.outputs.etiqueta }}
         with:
           name: kento-macos-arm64
-      - name: Añadir
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          ETIQUETA: ${{ needs.compilar.outputs.etiqueta }}
+      - name: Añadirlo
+        if: ${{ needs.compilar.outputs.etiqueta }}
         run: |
           # Con su propia suma, para no tocar lo que ya está publicado.
           sha256sum kento-macos-arm64.tar.gz | tee kento-macos-arm64.tar.gz.sha256
