@@ -1,4 +1,4 @@
-# Compila `kento` para Mac y Linux.
+# Compila `kento` para Mac con Apple Silicon y para Linux.
 #
 # Al subir una etiqueta como v0.1.0, lo publica en Releases con las notas de CHANGELOG.md y
 # comprueba que se puede instalar. En una rama version-* hace lo mismo sin publicar nada.
@@ -21,63 +21,75 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
-  compilar:
-    name: Compilar para ${{ matrix.paquete }}
+  pruebas:
+    name: Pruebas en ${{ matrix.sistema }}
     runs-on: ${{ matrix.equipo }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Desde un Intel se compila para los dos tipos de Mac. Los de Apple Silicon escasean
-          # y pueden tardar horas, así que no deben frenar una publicación.
-          - paquete: macos
-            equipo: macos-15-intel
-            destinos: aarch64-apple-darwin x86_64-apple-darwin
-          # Estáticos, para que sirvan en cualquier distribución.
-          - paquete: linux-x86_64
+          - sistema: Linux
             equipo: ubuntu-latest
-            destinos: x86_64-unknown-linux-musl
-          - paquete: linux-arm64
-            equipo: ubuntu-24.04-arm
-            destinos: aarch64-unknown-linux-musl
+          - sistema: macOS
+            equipo: macos-15-intel
     steps:
       - uses: actions/checkout@v7
       - name: Preparar
         run: |
-          if [ "$RUNNER_OS" = macOS ]; then
-            brew install poppler
-          else
+          .github/poppler.sh
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - run: cargo test --workspace --locked
+
+  compilar:
+    name: Compilar para ${{ matrix.para }}
+    runs-on: ${{ matrix.equipo }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # GitHub tiene pocos equipos con Apple Silicon y el trabajo se quedaba en cola. Este
+          # es un Intel, pero el programa sale nativo para M1: el compilador es el mismo.
+          - para: Mac M1 o posterior
+            paquete: macos-arm64
+            equipo: macos-15-intel
+            destino: aarch64-apple-darwin
+          # Estáticos, para que sirvan en cualquier distribución.
+          - para: Linux x86_64
+            paquete: linux-x86_64
+            equipo: ubuntu-latest
+            destino: x86_64-unknown-linux-musl
+          - para: Linux ARM
+            paquete: linux-arm64
+            equipo: ubuntu-24.04-arm
+            destino: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v7
+      - name: Preparar
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update -q
-            sudo apt-get install -y -q poppler-utils musl-tools
+            sudo apt-get install -y -q musl-tools
           fi
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add ${{ matrix.destinos }}
-      - name: Pruebas
-        run: cargo test --workspace --locked
+          rustup target add ${{ matrix.destino }}
       - name: Compilar
-        run: |
-          for destino in ${{ matrix.destinos }}; do
-            cargo build --release --locked --package kento --target "$destino"
-          done
+        run: cargo build --release --locked --package kento --target ${{ matrix.destino }}
       - name: Empaquetar
         run: |
           mkdir paquete
+          cp target/${{ matrix.destino }}/release/kento LICENSE README.md paquete/
           if [ "$RUNNER_OS" = macOS ]; then
-            lipo -create -output paquete/kento target/*-apple-darwin/release/kento
-            # Los Mac con Apple Silicon no abren un programa sin al menos una firma local.
+            # Apple Silicon no abre un programa sin al menos una firma local.
             codesign --force --sign - paquete/kento
-          else
-            cp target/*-linux-musl/release/kento paquete/
+            codesign --verify --verbose paquete/kento
+            lipo paquete/kento -verify_arch arm64
           fi
-          cp LICENSE README.md paquete/
+          file paquete/kento
           tar -czf kento-${{ matrix.paquete }}.tar.gz -C paquete kento LICENSE README.md
-      - name: Probar el paquete
-        run: |
-          mkdir abierto
-          tar -xzf kento-${{ matrix.paquete }}.tar.gz -C abierto
-          .github/probar.sh abierto/kento
       - uses: actions/upload-artifact@v7
         with:
           name: kento-${{ matrix.paquete }}
@@ -86,7 +98,7 @@ jobs:
 
   publicar:
     name: Publicar
-    needs: compilar
+    needs: [pruebas, compilar]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -112,44 +124,52 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Kento $version" \
             --notes-file notas.md paquetes/*
 
-  # En un equipo limpio. Al publicar, tal como lo haría cualquiera: con install.sh.
-  instalar:
-    name: Instalar en ${{ matrix.equipo }}
-    needs: publicar
+  # El ensayo: el paquete recién hecho, en equipos limpios.
+  usar:
+    name: Usar en ${{ matrix.en }}
+    needs: compilar
+    if: github.ref_type == 'branch'
     runs-on: ${{ matrix.equipo }}
     timeout-minutes: 15
-    strategy:
+    strategy: &equipos
       fail-fast: false
       matrix:
         include:
-          - equipo: macos-latest # Apple Silicon
-            paquete: macos
-          - equipo: macos-15-intel
-            paquete: macos
-          - equipo: ubuntu-22.04
+          - en: Mac M1 (macOS 15)
+            equipo: macos-15
+            paquete: macos-arm64
+          - en: Mac M1 (macOS 26)
+            equipo: macos-26
+            paquete: macos-arm64
+          - en: Ubuntu 22.04
+            equipo: ubuntu-22.04
             paquete: linux-x86_64
-          - equipo: ubuntu-24.04-arm
+          - en: Ubuntu 24.04 ARM
+            equipo: ubuntu-24.04-arm
             paquete: linux-arm64
     steps:
       - uses: actions/checkout@v7
-      - name: Instalar Poppler
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then
-            brew install poppler
-          else
-            sudo apt-get update -q
-            sudo apt-get install -y -q poppler-utils
-          fi
       - uses: actions/download-artifact@v8
-        if: github.ref_type != 'tag'
         with:
           name: kento-${{ matrix.paquete }}
-      - name: Instalar y probar Kento
+      - name: Usar Kento
         run: |
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            sh install.sh
-          else
-            mkdir -p "$HOME/.local/bin"
-            tar -xzf kento-${{ matrix.paquete }}.tar.gz -C "$HOME/.local/bin" kento
-          fi
+          .github/poppler.sh
+          tar -xzf kento-${{ matrix.paquete }}.tar.gz kento
+          .github/probar.sh ./kento
+
+  # Lo publicado, tal como lo instalaría cualquiera.
+  instalar:
+    name: Instalar en ${{ matrix.en }}
+    needs: publicar
+    if: github.ref_type == 'tag'
+    runs-on: ${{ matrix.equipo }}
+    timeout-minutes: 15
+    strategy: *equipos
+    steps:
+      - uses: actions/checkout@v7
+      - name: Instalar y usar Kento
+        run: |
+          .github/poppler.sh
+          sh install.sh
           .github/probar.sh "$HOME/.local/bin/kento"

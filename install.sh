@@ -1,5 +1,5 @@
 #!/bin/sh
-# Instala la última versión de Kento en Mac o Linux:
+# Instala la última versión de Kento en un Mac con Apple Silicon o en Linux:
 #
 #   curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
 #
@@ -10,7 +10,16 @@ set -eu
 main() {
     folder=${KENTO_BIN:-$HOME/.local/bin}
     case "$(uname -s) $(uname -m)" in
-        Darwin*) package=kento-macos.tar.gz ;;
+        "Darwin arm64") package=kento-macos-arm64.tar.gz ;;
+        # Una terminal abierta con Rosetta dice que el equipo es un Intel.
+        "Darwin x86_64")
+            if [ "$(sysctl -n hw.optional.arm64 2> /dev/null)" != 1 ]; then
+                echo "Para un Mac con Intel hay que compilarlo, con Rust instalado:" >&2
+                echo "  cargo install --git https://github.com/tineo/kento kento" >&2
+                exit 1
+            fi
+            package=kento-macos-arm64.tar.gz
+            ;;
         "Linux x86_64") package=kento-linux-x86_64.tar.gz ;;
         "Linux aarch64" | "Linux arm64") package=kento-linux-arm64.tar.gz ;;
         *)

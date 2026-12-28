@@ -15,7 +15,7 @@ obra.
 
 ### Instalar
 
-En Mac y Linux:
+En Mac con Apple Silicon (M1 o posterior) y Linux:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh

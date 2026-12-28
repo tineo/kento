@@ -10,7 +10,7 @@ mano.
 
 ## Instalar
 
-En Mac (Apple Silicon e Intel) y Linux (x86_64 y ARM):
+En Mac con Apple Silicon (M1 o posterior) y Linux (x86_64 y ARM):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
