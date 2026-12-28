@@ -1,0 +1,129 @@
+# Compila `kento` para Mac y Linux.
+#
+# Al subir una etiqueta como v0.1.0, lo publica en Releases con las notas de CHANGELOG.md y
+# comprueba que se puede instalar. En una rama version-* hace lo mismo sin publicar nada.
+name: Versión
+
+on:
+  push:
+    branches: ["version-*"]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  compilar:
+    name: Compilar para ${{ matrix.paquete }}
+    runs-on: ${{ matrix.equipo }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - paquete: macos
+            equipo: macos-latest
+            destinos: aarch64-apple-darwin x86_64-apple-darwin
+          # Estáticos, para que sirvan en cualquier distribución.
+          - paquete: linux-x86_64
+            equipo: ubuntu-latest
+            destinos: x86_64-unknown-linux-musl
+          - paquete: linux-arm64
+            equipo: ubuntu-24.04-arm
+            destinos: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v7
+      - name: Preparar
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install poppler
+          else
+            sudo apt-get update -q
+            sudo apt-get install -y -q poppler-utils musl-tools
+          fi
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add ${{ matrix.destinos }}
+      - name: Pruebas
+        run: cargo test --workspace --locked
+      - name: Compilar
+        run: |
+          for destino in ${{ matrix.destinos }}; do
+            cargo build --release --locked --package kento --target "$destino"
+          done
+      - name: Empaquetar
+        run: |
+          mkdir paquete
+          if [ "$RUNNER_OS" = macOS ]; then
+            lipo -create -output paquete/kento target/*-apple-darwin/release/kento
+            # Los Mac con Apple Silicon no abren un programa sin al menos una firma local.
+            codesign --force --sign - paquete/kento
+          else
+            cp target/*-linux-musl/release/kento paquete/
+          fi
+          cp LICENSE README.md paquete/
+          tar -czf kento-${{ matrix.paquete }}.tar.gz -C paquete kento LICENSE README.md
+      - name: Probar el paquete
+        run: |
+          mkdir abierto
+          tar -xzf kento-${{ matrix.paquete }}.tar.gz -C abierto
+          .github/probar.sh abierto/kento
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kento-${{ matrix.paquete }}
+          path: kento-${{ matrix.paquete }}.tar.gz
+          if-no-files-found: error
+
+  publicar:
+    name: Publicar
+    needs: compilar
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: paquetes
+          merge-multiple: true
+      - name: Preparar las notas y las huellas
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          echo "version=$version" >> "$GITHUB_ENV"
+          awk -v version="$version" '/^## /{on = ($2 == version); next} on' CHANGELOG.md > notas.md
+          grep -q . notas.md || { echo "Faltan las notas de la $version en CHANGELOG.md"; exit 1; }
+          (cd paquetes && sha256sum kento-*.tar.gz | tee SHA256SUMS)
+      - name: Crear el release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "La etiqueta no es la v$version"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Kento $version" \
+            --notes-file notas.md paquetes/*
+
+  instalar:
+    name: Instalar en ${{ matrix.equipo }}
+    needs: publicar
+    if: github.ref_type == 'tag'
+    runs-on: ${{ matrix.equipo }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        equipo: [macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Instalar desde Releases
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install poppler
+          else
+            sudo apt-get update -q
+            sudo apt-get install -y -q poppler-utils
+          fi
+          sh install.sh
+          .github/probar.sh "$HOME/.local/bin/kento"
