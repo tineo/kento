@@ -32,6 +32,10 @@ impl Store {
         Ok(with_content(&self.conn, sha256)?)
     }
 
+    pub fn file(&self, id: FileId) -> Result<FileRecord, StoreError> {
+        require(&self.conn, id)
+    }
+
     /// Guarda el texto extraído del PDF, que es lo que se busca además de la
     /// metadata. Reemplaza al que hubiera.
     pub fn set_file_text(&mut self, file: FileId, text: &str) -> Result<(), StoreError> {

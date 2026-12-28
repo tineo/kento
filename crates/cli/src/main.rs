@@ -9,11 +9,13 @@ use std::{
     env,
     error::Error,
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
+    sync::Arc,
 };
 
 use args::{Args, Command};
+use kento_web::{Options, Server};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -40,6 +42,7 @@ fn run(args: Args, out: &mut dyn Write) -> Result {
     match args.command {
         Command::Help => write!(out, "{}", args::HELP)?,
         Command::Version => writeln!(out, "kento {}", env!("CARGO_PKG_VERSION"))?,
+        Command::Ui { port } => ui(&root, port, out)?,
         Command::Add { pdfs, offline } => works::add(&root, &pdfs, offline, out)?,
         Command::List => works::list(&existing()?, out)?,
         Command::Search(words) => works::search(&existing()?, &words, out)?,
@@ -68,6 +71,29 @@ fn run(args: Args, out: &mut dyn Write) -> Result {
         Command::Restore(copy) => drive::restore(&root, copy, out)?,
     }
     Ok(())
+}
+
+/// Abre la biblioteca en el navegador, y la atiende hasta que se pulse Ctrl-C.
+fn ui(root: &Path, port: u16, out: &mut dyn Write) -> Result {
+    let server = Server::bind(
+        root,
+        Options {
+            port,
+            extractor: Arc::new(works::online()?),
+            session_file: drive::session_file()?,
+            drive: drive::config(),
+        },
+    )?;
+    writeln!(
+        out,
+        "Kento se abre en el navegador. Si no se abre solo, ve a esta dirección, que vale una\n\
+         sola vez:\n\n{}\n\nPara cerrarlo, pulsa Ctrl-C.",
+        server.url()
+    )?;
+    out.flush()?;
+    // Sin navegador, queda la dirección.
+    let _ = works::open_outside(server.url().as_ref());
+    Ok(server.run()?)
 }
 
 fn root(chosen: Option<PathBuf>) -> Result<PathBuf> {

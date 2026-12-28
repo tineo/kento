@@ -1,5 +1,33 @@
 # Cambios
 
+## 0.2.0
+
+Interfaz gráfica: `kento ui` abre la biblioteca en el navegador.
+
+- Enseña cada obra con su PDF al lado, de dónde salió cada dato y qué falta para citarla.
+- Corrige cualquier dato a mano, también desde la terminal: `kento edit 3 fecha 2021`.
+- Separa con un clic los nombres que llegan sin separar el apellido.
+- Añade PDF arrastrándolos, compara las posibles copias y respalda en Google Drive.
+
+Solo atiende a tu equipo y no carga nada de internet.
+
+### Instalar o actualizar
+
+En Linux (x86_64 y ARM):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
+```
+
+En Mac falta el paquete, pero se compila en un par de minutos con [Rust](https://rustup.rs):
+
+```sh
+cargo install --locked --git https://github.com/tineo/kento kento
+```
+
+Necesita Poppler: `sudo apt install poppler-utils` en Ubuntu y Debian, o `brew install poppler`
+en Mac.
+
 ## 0.1.0
 
 Primera versión para probar.

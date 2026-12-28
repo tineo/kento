@@ -307,6 +307,47 @@ fn without_poppler_it_says_how_to_get_it() -> TestResult {
     Ok(())
 }
 
+/// Se abre, atiende a quien trae la clave y se cierra con Ctrl-C.
+#[cfg(unix)]
+#[test]
+fn the_interface_opens_and_closes() -> TestResult {
+    let terminal = Terminal::new()?;
+    // Sin PATH no encuentra un navegador que abrir de verdad.
+    let mut child = terminal
+        .command(&["ui"])
+        .env("PATH", terminal.home.path())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut output = BufReader::new(child.stdout.take().ok_or("sin salida")?);
+    let mut line = String::new();
+    while !line.starts_with("http") {
+        line.clear();
+        assert!(output.read_line(&mut line)? > 0, "no dio ninguna dirección");
+    }
+    let address = Url::parse(line.trim())?;
+    let mut stream = TcpStream::connect((
+        address.host_str().ok_or("sin equipo")?,
+        address.port().ok_or("sin puerto")?,
+    ))?;
+    let key = address.query().ok_or("sin clave")?;
+    let host = address.authority();
+    write!(
+        stream,
+        "GET /?{key} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+    )?;
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer)?;
+    assert!(answer.starts_with("HTTP/1.1 303"), "{answer}");
+    assert!(terminal.home.path().join("Kento/kento.db").exists());
+
+    let stopped = Command::new("kill")
+        .args(["-INT", &child.id().to_string()])
+        .status()?;
+    assert!(stopped.success());
+    assert!(child.wait()?.success(), "Ctrl-C no es un error");
+    Ok(())
+}
+
 /// Como en `kento list | head`: que nadie siga leyendo no es un error.
 #[test]
 fn a_closed_pipe_is_not_an_error() -> TestResult {

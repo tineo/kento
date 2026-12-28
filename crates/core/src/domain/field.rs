@@ -31,6 +31,35 @@ text_enum!(
     }
 );
 
+impl Field {
+    /// Cómo se llama para quien usa la aplicación.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ItemType => "tipo",
+            Self::Title => "título",
+            Self::Authors => "autores",
+            Self::Advisors => "asesores",
+            Self::Date => "fecha",
+            Self::Abstract => "resumen",
+            Self::Language => "idioma",
+            Self::ContainerTitle => "revista",
+            Self::Volume => "volumen",
+            Self::Issue => "número",
+            Self::Pages => "páginas",
+            Self::Publisher => "editorial",
+            Self::Institution => "institución",
+            Self::Faculty => "facultad",
+            Self::Degree => "grado",
+            Self::RepositoryUrl => "repositorio",
+            Self::Doi => "DOI",
+            Self::ArxivId => "arXiv",
+            Self::Handle => "handle",
+            Self::Isbn => "ISBN",
+            Self::Issn => "ISSN",
+        }
+    }
+}
+
 /// Aplica una macro al atributo de [`ItemData`] que corresponde a cada [`Field`].
 macro_rules! with_attribute {
     ($field:expr, $apply:ident) => {

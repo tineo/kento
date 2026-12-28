@@ -86,7 +86,7 @@ pub fn restore(root: &Path, number: Option<usize>, out: &mut dyn Write) -> Resul
 }
 
 /// La sesión va aparte de la biblioteca, para que nunca acabe en el respaldo.
-fn session_file() -> Result<PathBuf> {
+pub fn session_file() -> Result<PathBuf> {
     let home = env::home_dir().ok_or("no se encuentra tu carpeta de usuario")?;
     Ok(home.join(".config/kento/google.json"))
 }
@@ -94,12 +94,16 @@ fn session_file() -> Result<PathBuf> {
 fn connect() -> Result<Drive> {
     let session = Session::load(&session_file()?)?;
     let session = session.ok_or("falta iniciar sesión: `kento login credenciales.json`")?;
+    Ok(Drive::connect(session, config())?)
+}
+
+pub fn config() -> DriveConfig {
     let mut config = DriveConfig::default();
     // Para probar el programa entero contra un Google de mentira.
     if let Ok(url) = env::var("KENTO_DRIVE_URL") {
         config.api_url = url;
     }
-    Ok(Drive::connect(session, config)?)
+    config
 }
 
 /// Una línea por archivo. En una terminal, además, cuánto lleva.

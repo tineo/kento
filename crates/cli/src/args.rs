@@ -12,6 +12,8 @@ Gestiona tus artículos y tesis en tu propio equipo.
 
 Uso: kento [--library CARPETA] ORDEN
 
+  ui                    Abre la biblioteca en el navegador (con --port, en ese puerto)
+
 Añadir y encontrar
   add PDF...            Añade PDF y busca su metadata (con --offline, sin internet)
   list                  Muestra todas las obras
@@ -50,6 +52,10 @@ pub struct Args {
 pub enum Command {
     Help,
     Version,
+    Ui {
+        /// Cero para que lo elija el sistema.
+        port: u16,
+    },
     Add {
         pdfs: Vec<PathBuf>,
         offline: bool,
@@ -88,7 +94,7 @@ pub enum Command {
 /// Lee lo que sigue a `kento`. El error es un mensaje para quien lo escribió.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
     let mut parser = lexopt::Parser::from_args(args);
-    let (mut library, mut offline, mut sure) = (None, false, false);
+    let (mut library, mut port, mut offline, mut sure) = (None, None, false, false);
     let mut words = Vec::new();
     while let Some(arg) = parser.next().map_err(|error| error.to_string())? {
         match arg {
@@ -102,6 +108,11 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                     .map_err(|_| "falta la carpeta de --library")?;
                 library = Some(PathBuf::from(folder));
             }
+            Arg::Long("port") => {
+                let value = parser.value().map_err(|_| "falta el número de --port")?;
+                let number = value.to_str().and_then(|value| value.parse().ok());
+                port = Some(number.ok_or("--port es un número, como 8080")?);
+            }
             Arg::Value(word) => words.push(word),
             Arg::Short(option) => return Err(format!("no existe la opción «-{option}»")),
             Arg::Long(option) => return Err(format!("no existe la opción «--{option}»")),
@@ -113,7 +124,15 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
         return Ok(alone(Command::Help));
     };
     let name = name.to_string_lossy();
-    let command = read(&name, words.collect(), offline, sure)?;
+    let command = match (&*name, words.len()) {
+        ("ui", 0) => Command::Ui {
+            port: port.unwrap_or(0),
+        },
+        _ => read(&name, words.collect(), offline, sure)?,
+    };
+    if port.is_some() && !matches!(command, Command::Ui { .. }) {
+        return Err(format!("«{name}» no tiene la opción --port"));
+    }
     if offline && !matches!(command, Command::Add { .. }) {
         return Err(format!("«{name}» no tiene la opción --offline"));
     }
@@ -254,6 +273,8 @@ mod tests {
                     offline: true,
                 },
             ),
+            ("ui", Command::Ui { port: 0 }),
+            ("ui --port 8080", Command::Ui { port: 8080 }),
             ("list", Command::List),
             (
                 "search red neuronal",
@@ -359,6 +380,10 @@ mod tests {
             ("list --offline", "«list» no tiene la opción --offline"),
             ("backup --yes", "«backup» no tiene la opción --yes"),
             ("list --library", "falta la carpeta de --library"),
+            ("ui 3", "se usa así: kento ui"),
+            ("ui --port", "falta el número de --port"),
+            ("ui --port mil", "--port es un número, como 8080"),
+            ("list --port 8080", "«list» no tiene la opción --port"),
             (
                 "use 3 fecha google",
                 "«google» no es una fuente. Puede ser: crossref, openalex, arxiv, pdf",

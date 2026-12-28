@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kento</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <a class="brand" href="#/"><img src="/icon.svg" alt="" width="26" height="26">Kento</a>
+    <nav aria-label="Secciones">
+      <a href="#/">Biblioteca</a>
+      <a href="#/copias">Posibles copias <span class="count" id="copies-count" hidden></span></a>
+      <a href="#/drive">Google Drive</a>
+    </nav>
+    <label class="button primary" for="pick">Añadir PDF</label>
+    <input type="file" id="pick" class="hidden-input" accept="application/pdf,.pdf" multiple>
+  </header>
+
+  <main>
+    <section class="view library" id="library" aria-label="Biblioteca" hidden>
+      <div class="list-pane">
+        <div class="tools">
+          <input type="search" id="search" placeholder="Buscar en títulos, autores y PDF"
+            aria-label="Buscar en títulos, autores y el texto de los PDF" autocomplete="off">
+          <div class="filters" id="filters" role="group" aria-label="Qué obras mostrar"></div>
+        </div>
+        <ul class="works" id="works"></ul>
+      </div>
+      <div class="detail-pane" id="detail" tabindex="-1"></div>
+      <div class="pdf-pane" id="pdf" hidden></div>
+    </section>
+    <section class="view page" id="copies" aria-label="Posibles copias" hidden></section>
+    <section class="view page" id="drive" aria-label="Google Drive" hidden></section>
+  </main>
+
+  <aside class="queue" id="queue" aria-label="PDF que se están añadiendo" hidden></aside>
+  <div class="notices" id="notices" role="status"></div>
+  <div class="drop" id="drop" hidden><p>Suelta los PDF para añadirlos</p></div>
+  <dialog id="ask" aria-labelledby="ask-title"></dialog>
+  <noscript><p>Kento necesita JavaScript. No carga nada de internet.</p></noscript>
+</body>
+</html>

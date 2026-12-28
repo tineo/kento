@@ -93,6 +93,11 @@ impl Store {
 /// escritura: si dos procesos abren a la vez, el segundo espera y encuentra el
 /// trabajo hecho en vez de repetirlo.
 fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
+    // Lo normal es que no haya nada que hacer, y así no se espera a quien esté escribiendo.
+    let applied: usize = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if applied == MIGRATIONS.len() {
+        return Ok(());
+    }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let applied: usize = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let pending = MIGRATIONS.get(applied..).ok_or(StoreError::SchemaTooNew)?;

@@ -70,7 +70,7 @@ pub fn add(root: &Path, pdfs: &[PathBuf], offline: bool, out: &mut dyn Write) ->
 }
 
 /// El extractor que consulta a los servicios. Las claves son opcionales.
-fn online() -> Result<PdfExtractor> {
+pub fn online() -> Result<PdfExtractor> {
     let services = Services::new(ServicesConfig {
         openalex_key: env::var("OPENALEX_API_KEY").ok(),
         contact_email: env::var("KENTO_EMAIL").ok(),
@@ -109,7 +109,7 @@ fn show_new(library: &Library, item: ItemId, warnings: &[String], out: &mut dyn 
     let review = review.ok_or(StoreError::ItemNotFound(item))?;
     let item = review.item.summary();
     writeln!(out, "  Obra {}: {}", item.id, text::title(&item))?;
-    let kind = text::item_type(item.item_type);
+    let kind = item.item_type.label();
     writeln!(out, "  {} · {kind}", text::byline(&item))?;
     show_pending(&review, out)?;
     for warning in warnings {
@@ -121,11 +121,7 @@ fn show_new(library: &Library, item: ItemId, warnings: &[String], out: &mut dyn 
 /// Lo que hay que mirar de una obra antes de darla por buena.
 fn show_pending(review: &Review, out: &mut dyn Write) -> Result {
     if !review.missing.is_empty() {
-        let missing: Vec<&str> = review
-            .missing
-            .iter()
-            .map(|&field| text::label(field))
-            .collect();
+        let missing: Vec<&str> = review.missing.iter().map(|field| field.label()).collect();
         writeln!(out, "  Falta para citarla: {}.", missing.join(", "))?;
     }
     if let [first, ..] = review.unsplit_names.as_slice() {
@@ -227,7 +223,7 @@ pub fn show(library: &Library, item: ItemId, out: &mut dyn Write) -> Result {
         writeln!(out, "  PDF: {} ({backup})", file.original_name)?;
     }
     if let Some((field, source)) = first_alternative(&review) {
-        let field = text::label(field);
+        let field = field.label();
         writeln!(
             out,
             "\nPara usar otro valor: kento use {item} {field} {}",
@@ -243,7 +239,7 @@ fn first_alternative(review: &Review) -> Option<(Field, Source)> {
 }
 
 fn show_field(review: &FieldReview, out: &mut dyn Write) -> Result {
-    let label = text::label(review.field);
+    let label = review.field.label();
     let value = match (&review.value, review.sources.as_slice()) {
         (None, _) => "(vacío)".to_owned(),
         (Some(value), []) => format!("{} [a mano]", text::value(review.field, value)),
@@ -317,7 +313,7 @@ pub fn use_proposal(
 ) -> Result {
     match library.store_mut().use_proposal(item, field, source) {
         Err(StoreError::NoProposal { .. }) => {
-            let (field, source) = (text::label(field), source.as_str());
+            let (field, source) = (field.label(), source.as_str());
             return Err(format!("{source} no dice nada de «{field}» para la obra {item}").into());
         }
         result => result?,
@@ -342,7 +338,7 @@ fn show_one(library: &Library, item: ItemId, field: Field, out: &mut dyn Write) 
     let review = review.ok_or(StoreError::ItemNotFound(item))?;
     match review.fields.iter().find(|review| review.field == field) {
         Some(changed) => show_field(changed, out),
-        None => write_cell(text::label(field), "(vacío)", out),
+        None => write_cell(field.label(), "(vacío)", out),
     }
 }
 

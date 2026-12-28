@@ -3,20 +3,23 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
 publish = false
 
 [workspace.dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 base64 = "0.23"
 chrono = { version = "0.4", default-features = false }
 flate2 = "1"
 getrandom = { version = "0.4", features = ["std"] }
+http-body-util = "0.1"
 kento-core = { path = "crates/core" }
 kento-drive-sync = { path = "crates/drive_sync" }
 kento-extractor = { path = "crates/extractor" }
+kento-web = { path = "crates/web" }
 lazy-regex = "3"
 lexopt = "0.3"
 percent-encoding = "2"
@@ -28,6 +31,9 @@ serde_json = "1"
 sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
+tokio = { version = "1", features = ["net", "rt-multi-thread", "signal"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
 unicode-normalization = "0.1"
 
 # Lo que se publica: más pequeño, a cambio de tardar más en compilar.

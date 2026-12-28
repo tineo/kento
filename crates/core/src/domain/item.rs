@@ -19,6 +19,22 @@ text_enum!(
     }
 );
 
+impl ItemType {
+    /// Cómo se llama para quien usa la aplicación.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Article => "artículo",
+            Self::Thesis => "tesis",
+            Self::Preprint => "preprint",
+            Self::ConferencePaper => "ponencia",
+            Self::Book => "libro",
+            Self::BookChapter => "capítulo",
+            Self::Report => "informe",
+            Self::Other => "otro",
+        }
+    }
+}
+
 text_enum!(
     /// `Draft` es metadata propuesta por la extracción, sin revisar por nadie.
     ReviewStatus {

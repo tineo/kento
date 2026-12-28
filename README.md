@@ -5,8 +5,9 @@ título, sus autores, el DOI o el resumen, sin inteligencia artificial: lee el P
 a Crossref, OpenAlex y arXiv. A esos servicios les llega solo el identificador de la obra,
 nunca el archivo.
 
-**Es una versión de prueba.** Todavía no exporta a BibTeX ni permite corregir los datos a
-mano.
+![Una obra en Kento: la lista a la izquierda, sus datos con la fuente de cada uno en el centro, y el PDF a la derecha](docs/interfaz.webp)
+
+**Es una versión de prueba.** Todavía no exporta a BibTeX.
 
 ## Instalar
 
@@ -36,11 +37,22 @@ Las mismas órdenes sirven para actualizar. Para desinstalar, borra `~/.local/bi
 ## Usar
 
 ```sh
+kento ui
+```
+
+Abre la biblioteca en el navegador. Arrastra ahí tus PDF, revisa sus datos con el PDF al lado
+y confirma los que estén bien. Solo atiende a tu equipo y no carga nada de internet; para
+cerrarlo, pulsa Ctrl-C en la terminal.
+
+Todo se puede hacer también sin salir de la terminal:
+
+```sh
 kento add articulo.pdf tesis.pdf   # añade PDF y busca su metadata; también *.pdf
 kento list
 kento search redes neuronales      # también busca dentro de los PDF
 kento show 3                       # de dónde salió cada dato y qué falta
 kento use 3 fecha pdf              # prefiere lo que dice el PDF
+kento edit 3 fecha 2021            # corrige un dato a mano
 kento confirm 3                    # la metadata está bien
 kento duplicates                   # obras que podrían ser la misma
 kento help                         # todo lo demás

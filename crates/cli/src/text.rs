@@ -10,61 +10,22 @@ const WIDTH: usize = 80;
 /// Cuántas personas se muestran de una lista. Hay artículos con miles de autores.
 const PEOPLE: usize = 10;
 
-pub const fn label(field: Field) -> &'static str {
-    match field {
-        Field::ItemType => "tipo",
-        Field::Title => "título",
-        Field::Authors => "autores",
-        Field::Advisors => "asesores",
-        Field::Date => "fecha",
-        Field::Abstract => "resumen",
-        Field::Language => "idioma",
-        Field::ContainerTitle => "revista",
-        Field::Volume => "volumen",
-        Field::Issue => "número",
-        Field::Pages => "páginas",
-        Field::Publisher => "editorial",
-        Field::Institution => "institución",
-        Field::Faculty => "facultad",
-        Field::Degree => "grado",
-        Field::RepositoryUrl => "repositorio",
-        Field::Doi => "doi",
-        Field::ArxivId => "arxiv",
-        Field::Handle => "handle",
-        Field::Isbn => "isbn",
-        Field::Issn => "issn",
-    }
-}
-
 pub fn fields() -> impl Iterator<Item = &'static str> {
-    Field::ALL.iter().map(|field| label(*field))
+    Field::ALL.iter().map(|field| field.label())
 }
 
 /// El dato que se llama así, con acentos o sin ellos.
 pub fn field(name: &str) -> Option<Field> {
     let name = canonical_key(name)?;
-    let named = |field: &&Field| canonical_key(label(**field)).as_ref() == Some(&name);
+    let named = |field: &&Field| canonical_key(field.label()).as_ref() == Some(&name);
     Field::ALL.iter().find(named).copied()
-}
-
-pub const fn item_type(item_type: ItemType) -> &'static str {
-    match item_type {
-        ItemType::Article => "artículo",
-        ItemType::Thesis => "tesis",
-        ItemType::Preprint => "preprint",
-        ItemType::ConferencePaper => "ponencia",
-        ItemType::Book => "libro",
-        ItemType::BookChapter => "capítulo",
-        ItemType::Report => "informe",
-        ItemType::Other => "otro",
-    }
 }
 
 /// El valor de un dato, listo para leerlo.
 pub fn value(field: Field, value: &str) -> String {
     match field {
         Field::ItemType => match ItemType::parse(value) {
-            Some(known) => item_type(known).to_owned(),
+            Some(known) => known.label().to_owned(),
             None => value.to_owned(),
         },
         Field::Authors | Field::Advisors => {
@@ -81,7 +42,7 @@ pub fn value(field: Field, value: &str) -> String {
 
 /// Lo contrario de [`value`]: un tipo de obra se escribe con el nombre que se muestra.
 pub fn written(field: Field, text: &str) -> String {
-    let named = |kind: &&ItemType| canonical_key(item_type(**kind)) == canonical_key(text);
+    let named = |kind: &&ItemType| canonical_key(kind.label()) == canonical_key(text);
     match (field, ItemType::ALL.iter().find(named)) {
         (Field::ItemType, Some(kind)) => kind.as_str().to_owned(),
         _ => text.to_owned(),
@@ -154,13 +115,13 @@ pub fn with_causes(error: &dyn Error) -> String {
 mod tests {
     use kento_core::{BlankName, Contributor, Field, ItemId, ItemSummary, ItemType, ReviewStatus};
 
-    use super::{byline, field, label, shorten, value, wrap};
+    use super::{byline, field, shorten, value, wrap};
 
     #[test]
     fn fields_are_found_by_what_is_shown() {
         for &known in Field::ALL {
-            assert_eq!(field(label(known)), Some(known));
-            assert_eq!(field(&label(known).to_uppercase()), Some(known));
+            assert_eq!(field(known.label()), Some(known));
+            assert_eq!(field(&known.label().to_uppercase()), Some(known));
         }
         assert_eq!(field("titulo"), Some(Field::Title));
         assert_eq!((field("color"), field("")), (None, None));
