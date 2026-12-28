@@ -1,6 +1,6 @@
 //! Cómo se muestra cada cosa.
 
-use std::error::Error;
+use std::{borrow::Cow, error::Error};
 
 use kento_core::{Contributor, Field, ItemSummary, ItemType, Source, canonical_key};
 
@@ -54,8 +54,13 @@ pub fn sources(sources: &[Source]) -> String {
     names.join(", ")
 }
 
-pub fn title(item: &ItemSummary) -> &str {
-    item.title.as_deref().unwrap_or("(sin título)")
+/// El título o, si no tiene, el nombre de su PDF.
+pub fn title(item: &ItemSummary) -> Cow<'_, str> {
+    match (&item.title, &item.file_name) {
+        (Some(title), _) => title.into(),
+        (None, Some(file)) => format!("{file} (sin título)").into(),
+        (None, None) => "(sin título)".into(),
+    }
 }
 
 /// «Vaswani y 7 más, 2017», con lo que se sepa.
@@ -147,6 +152,7 @@ mod tests {
                 item_type: ItemType::Article,
                 review_status: ReviewStatus::Draft,
                 title: None,
+                file_name: None,
                 year,
                 authors,
             };

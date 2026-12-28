@@ -132,6 +132,10 @@ impl Item {
             item_type: self.data.item_type,
             review_status: self.review_status,
             title: self.data.title.clone(),
+            file_name: match (&self.data.title, self.files.first()) {
+                (None, Some(file)) => Some(file.original_name.clone()),
+                _ => None,
+            },
             year: self.data.date.map(PartialDate::year),
             authors: self.data.authors.clone(),
         }
@@ -145,6 +149,8 @@ pub struct ItemSummary {
     pub item_type: ItemType,
     pub review_status: ReviewStatus,
     pub title: Option<String>,
+    /// Si no tiene título, cómo se llamaba su primer PDF, para poder reconocerlo.
+    pub file_name: Option<String>,
     pub year: Option<u16>,
     pub authors: Vec<Contributor>,
 }

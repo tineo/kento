@@ -34,7 +34,9 @@ pub enum PopplerError {
         program: &'static str,
         source: io::Error,
     },
-    /// El PDF está dañado o protegido con contraseña.
+    #[error("el PDF está protegido con contraseña")]
+    Protected,
+    /// El PDF está dañado, o no existe.
     #[error("{0}")]
     Unreadable(String),
 }
@@ -131,6 +133,9 @@ fn run(program: &'static str, options: &[&str], files: &[&Path]) -> Result<Strin
         return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
     let errors = String::from_utf8_lossy(&output.stderr);
+    if errors.contains("Incorrect password") {
+        return Err(PopplerError::Protected);
+    }
     let reason = errors.lines().next().unwrap_or("el PDF no se puede leer");
     Err(PopplerError::Unreadable(reason.trim().to_owned()))
 }

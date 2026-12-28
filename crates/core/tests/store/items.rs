@@ -1,11 +1,11 @@
 use std::{thread::sleep, time::Duration};
 
 use kento_core::{
-    ArxivId, Contributor, Doi, Handle, Isbn, Issn, ItemData, ItemFilter, ItemId, ItemType,
-    PartialDate, ReviewStatus, Store, StoreError,
+    ArxivId, Contributor, Doi, Handle, Isbn, Issn, ItemData, ItemFilter, ItemId, ItemSummary,
+    ItemType, NewFile, PartialDate, ReviewStatus, Store, StoreError,
 };
 
-use crate::{OnDisk, TestResult, attach, person, titled};
+use crate::{OnDisk, TestResult, attach, pdf, person, titled};
 
 fn complete_thesis() -> TestResult<ItemData> {
     let text = |s: &str| Some(s.to_owned());
@@ -138,6 +138,30 @@ fn an_item_is_deleted_only_once_it_has_no_files() -> TestResult {
     store.remove_file(file)?;
     store.delete_item(id)?;
     assert_eq!(store.item(id)?, None);
+    Ok(())
+}
+
+#[test]
+fn a_work_without_a_title_is_known_by_its_first_file() -> TestResult {
+    let mut store = Store::open_in_memory()?;
+    let item = store.create_item(&ItemData::new(ItemType::Thesis))?;
+    let summary = |store: &Store| -> TestResult<ItemSummary> {
+        let listed = store.list_items(&ItemFilter::default())?.remove(0);
+        let loaded = store.item(item)?.ok_or("sin obra")?;
+        assert_eq!(listed, loaded.summary());
+        Ok(listed)
+    };
+    assert_eq!(summary(&store)?.file_name, None);
+    for (n, name) in [(1, "escaneado.pdf"), (2, "anexos.pdf")] {
+        let file = NewFile {
+            original_name: name.to_owned(),
+            ..pdf(n)?
+        };
+        store.add_file(item, &file)?;
+    }
+    assert_eq!(summary(&store)?.file_name.as_deref(), Some("escaneado.pdf"));
+    store.update_item(item, &titled("Con título"))?;
+    assert_eq!(summary(&store)?.file_name, None);
     Ok(())
 }
 

@@ -364,6 +364,23 @@ fn a_closed_pipe_is_not_an_error() -> TestResult {
     Ok(())
 }
 
+/// Lo que no se puede leer también se guarda, y se reconoce por el nombre del archivo.
+#[test]
+fn a_protected_pdf_is_added_without_metadata() -> TestResult {
+    let terminal = Terminal::new()?;
+    fs::write(terminal.home.path().join("clave.pdf"), pdf::protected())?;
+    let seen = terminal.ok(&["add", "--offline", "clave.pdf"])?;
+    let lines = [
+        "Obra 1: clave.pdf (sin título)",
+        "Aviso: El PDF está protegido con contraseña.",
+    ];
+    assert_contains(&seen, &lines);
+    assert_contains(&terminal.ok(&["list"])?, &["clave.pdf (sin título)"]);
+    terminal.ok(&["edit", "1", "titulo", "Relaves"])?;
+    assert_contains(&terminal.ok(&["list"])?, &["    1   Relaves"]);
+    Ok(())
+}
+
 #[test]
 fn a_library_goes_to_drive_and_comes_back() -> TestResult {
     let google = Google::start()?;

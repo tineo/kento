@@ -57,6 +57,17 @@ pub fn write(info: &[(&str, &str)], pages: &[&[Line<'_>]]) -> Vec<u8> {
     pdf.chars().map(to_win_ansi).collect()
 }
 
+/// Un PDF que pide una contraseña para abrirlo.
+pub fn protected() -> Vec<u8> {
+    let nobody_knows = "ab".repeat(32);
+    let locked = format!(
+        "/Root 1 0 R /ID [<ab> <ab>] /Encrypt << /Filter /Standard /V 2 /R 3 /Length 128 \
+         /P -4 /O <{nobody_knows}> /U <{nobody_knows}> >>"
+    );
+    let open = String::from_utf8_lossy(&write(&[], &[&[(12, "Secreto")]])).into_owned();
+    open.replace("/Root 1 0 R", &locked).into_bytes()
+}
+
 fn content(lines: &[Line<'_>]) -> String {
     let mut content = String::from("BT");
     let mut y = 800.0;

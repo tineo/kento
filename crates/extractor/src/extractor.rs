@@ -43,13 +43,18 @@ impl PdfExtractor {
 
 impl Extractor for PdfExtractor {
     fn extract(&self, pdf: &Path) -> Result<Extraction, ExtractorError> {
+        let only = |warning: String| Extraction {
+            warnings: vec![warning],
+            ..Extraction::default()
+        };
         let content = match self.poppler.read(pdf) {
             Ok(content) => content,
+            Err(PopplerError::Protected) => {
+                return Ok(only("El PDF está protegido con contraseña".into()));
+            }
             Err(PopplerError::Unreadable(reason)) => {
-                return Ok(Extraction {
-                    warnings: vec![format!("No se pudo leer el PDF: {reason}")],
-                    ..Extraction::default()
-                });
+                let warning = format!("No se pudo leer el PDF: puede que esté dañado ({reason})");
+                return Ok(only(warning));
             }
             Err(error) => return Err(error.into()),
         };

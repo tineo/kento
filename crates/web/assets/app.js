@@ -95,7 +95,8 @@ const FILTERS = [
   ["confirmed", "Confirmadas", (work) => work.confirmed],
 ];
 
-const titleOf = (work) => work.title ?? "Sin título";
+/** El título o, si no tiene, el nombre de su PDF. */
+const titleOf = (work) => work.title ?? (work.file_name ? `${work.file_name} (sin título)` : "Sin título");
 
 /** De quién es y de cuándo. */
 function byline(work) {

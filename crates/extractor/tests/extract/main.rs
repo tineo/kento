@@ -435,10 +435,14 @@ fn unreadable_pdfs_get_in_with_a_warning() -> TestResult {
         ["El PDF no tiene texto: puede que esté escaneado"]
     );
 
+    let protected = bench.offline(&pdf::protected())?;
+    assert_eq!(protected.proposals, []);
+    assert_eq!(protected.warnings, ["El PDF está protegido con contraseña"]);
+
     let damaged = bench.offline(b"%PDF-1.4 y nada mas")?;
     assert_eq!(damaged.proposals, []);
     assert!(
-        damaged.warnings[0].starts_with("No se pudo leer el PDF: "),
+        damaged.warnings[0].starts_with("No se pudo leer el PDF: puede que esté dañado ("),
         "{:?}",
         damaged.warnings
     );

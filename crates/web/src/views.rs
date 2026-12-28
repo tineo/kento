@@ -15,6 +15,8 @@ pub(crate) struct Work {
     kind: &'static str,
     confirmed: bool,
     title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_name: Option<String>,
     year: Option<u16>,
     /// Los apellidos de los primeros.
     authors: Vec<String>,
@@ -40,6 +42,7 @@ impl From<ItemSummary> for Work {
             kind: item.item_type.label(),
             confirmed: item.review_status == ReviewStatus::Confirmed,
             title: item.title,
+            file_name: item.file_name,
             year: item.year,
             authors: item
                 .authors

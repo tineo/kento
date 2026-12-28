@@ -146,7 +146,7 @@ fn show_pending(review: &Review, out: &mut dyn Write) -> Result {
 /// «Título» y por qué se parece.
 fn describe(other: &Match) -> String {
     let reasons: Vec<String> = other.reasons.iter().map(ToString::to_string).collect();
-    let title = text::shorten(text::title(&other.item), 60);
+    let title = text::shorten(&text::title(&other.item), 60);
     format!("«{title}» ({})", reasons.join(", "))
 }
 
@@ -174,7 +174,7 @@ fn write_line(item: &ItemSummary, out: &mut dyn Write) -> Result {
         ReviewStatus::Draft => ' ',
         ReviewStatus::Confirmed => '✓',
     };
-    let title = text::shorten(text::title(item), 70);
+    let title = text::shorten(&text::title(item), 70);
     writeln!(out, "{:>5} {mark} {title}", item.id)?;
     writeln!(out, "        {}", text::byline(item))?;
     Ok(())

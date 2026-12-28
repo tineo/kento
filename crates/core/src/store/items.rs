@@ -282,11 +282,22 @@ fn item_from_row(row: &Row<'_>) -> rusqlite::Result<Item> {
 /// Espera las columnas `id`, `item_type`, `review_status`, `title` y `year`.
 pub(super) fn summary_from_row(conn: &Connection, row: &Row<'_>) -> rusqlite::Result<ItemSummary> {
     let id = row.get("id")?;
+    let title: Option<String> = row.get("title")?;
+    let file_name = if title.is_none() {
+        conn.prepare_cached(
+            "SELECT original_name FROM files WHERE item_id = ?1 ORDER BY id LIMIT 1",
+        )?
+        .query_row([id], |row| row.get(0))
+        .optional()?
+    } else {
+        None
+    };
     Ok(ItemSummary {
         id,
         item_type: row.get("item_type")?,
         review_status: row.get("review_status")?,
-        title: row.get("title")?,
+        title,
+        file_name,
         year: row.get("year")?,
         authors: contributors(conn, id, Role::Author)?,
     })
