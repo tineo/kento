@@ -161,7 +161,7 @@ pub fn list(library: &Library, out: &mut dyn Write) -> Result {
         .filter(|item| item.review_status == ReviewStatus::Draft);
     writeln!(
         out,
-        "\n{} obras, {} por confirmar.",
+        "\nObras: {}. Por confirmar: {}.",
         items.len(),
         drafts.count()
     )?;

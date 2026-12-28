@@ -183,7 +183,7 @@ fn a_paper_goes_from_the_pdf_to_the_library() -> TestResult {
         &list,
         &[
             "1   Mercurio en lagunas de Puno",
-            "1 obras, 1 por confirmar",
+            "Obras: 1. Por confirmar: 1.",
         ],
     );
     assert_contains(
@@ -227,7 +227,7 @@ fn a_paper_goes_from_the_pdf_to_the_library() -> TestResult {
     assert_contains(&terminal.ok(&["confirm", "1"])?, &["Obra 1 confirmada"]);
     assert_contains(
         &terminal.ok(&["list"])?,
-        &["1 ✓ Mercurio", "0 por confirmar"],
+        &["1 ✓ Mercurio", "Por confirmar: 0."],
     );
     terminal.ok(&["reopen", "1"])?;
     assert_contains(&terminal.ok(&["show", "1"])?, &["sin confirmar"]);
