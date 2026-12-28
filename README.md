@@ -23,12 +23,13 @@ brew install poppler               # Mac
 sudo apt install poppler-utils     # Ubuntu y Debian
 ```
 
-La misma orden sirve para actualizar. Para desinstalar, borra `~/.local/bin/kento`.
+La misma orden sirve para actualizar. Para desinstalar, borra `~/.local/bin/kento`. En otros
+sistemas se puede compilar con Rust: `cargo install --git https://github.com/tineo/kento kento`.
 
 ## Usar
 
 ```sh
-kento add ~/Descargas/*.pdf        # añade PDF y busca su metadata
+kento add articulo.pdf tesis.pdf   # añade PDF y busca su metadata; también *.pdf
 kento list
 kento search redes neuronales      # también busca dentro de los PDF
 kento show 3                       # de dónde salió cada dato y qué falta

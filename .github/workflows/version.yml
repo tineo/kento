@@ -12,6 +12,11 @@ on:
 permissions:
   contents: read
 
+# Un ensayo nuevo sustituye al anterior; una publicación nunca se corta.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
 env:
   CARGO_TERM_COLOR: never
 
@@ -24,8 +29,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Desde un Intel se compila para los dos tipos de Mac. Los de Apple Silicon escasean
+          # y pueden tardar horas, así que no deben frenar una publicación.
           - paquete: macos
-            equipo: macos-latest
+            equipo: macos-15-intel
             destinos: aarch64-apple-darwin x86_64-apple-darwin
           # Estáticos, para que sirvan en cualquier distribución.
           - paquete: linux-x86_64
@@ -105,19 +112,27 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Kento $version" \
             --notes-file notas.md paquetes/*
 
+  # En un equipo limpio. Al publicar, tal como lo haría cualquiera: con install.sh.
   instalar:
     name: Instalar en ${{ matrix.equipo }}
     needs: publicar
-    if: github.ref_type == 'tag'
     runs-on: ${{ matrix.equipo }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        equipo: [macos-latest, macos-15-intel, ubuntu-22.04, ubuntu-24.04-arm]
+        include:
+          - equipo: macos-latest # Apple Silicon
+            paquete: macos
+          - equipo: macos-15-intel
+            paquete: macos
+          - equipo: ubuntu-22.04
+            paquete: linux-x86_64
+          - equipo: ubuntu-24.04-arm
+            paquete: linux-arm64
     steps:
       - uses: actions/checkout@v7
-      - name: Instalar desde Releases
+      - name: Instalar Poppler
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
             brew install poppler
@@ -125,5 +140,16 @@ jobs:
             sudo apt-get update -q
             sudo apt-get install -y -q poppler-utils
           fi
-          sh install.sh
+      - uses: actions/download-artifact@v8
+        if: github.ref_type != 'tag'
+        with:
+          name: kento-${{ matrix.paquete }}
+      - name: Instalar y probar Kento
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            sh install.sh
+          else
+            mkdir -p "$HOME/.local/bin"
+            tar -xzf kento-${{ matrix.paquete }}.tar.gz -C "$HOME/.local/bin" kento
+          fi
           .github/probar.sh "$HOME/.local/bin/kento"
