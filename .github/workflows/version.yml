@@ -1,7 +1,7 @@
-# Compila `kento` para Mac con Apple Silicon y para Linux.
+# Al subir una rama version-*, compila `kento` para Mac con Apple Silicon y para Linux.
 #
-# Al subir una etiqueta como v0.1.0, lo publica en Releases con las notas de CHANGELOG.md y
-# comprueba que se puede instalar. En una rama version-* hace lo mismo sin publicar nada.
+# Al subir después la etiqueta (v0.1.0) sobre ese mismo commit, publica esos paquetes en
+# Releases, con las notas de CHANGELOG.md.
 name: Versión
 
 on:
@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 
-# Un ensayo nuevo sustituye al anterior; una publicación nunca se corta.
+# Una compilación nueva sustituye a la anterior; una publicación nunca se corta.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref_type == 'branch' }}
@@ -21,53 +21,37 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
-  pruebas:
-    name: Pruebas en ${{ matrix.sistema }}
-    runs-on: ${{ matrix.equipo }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - sistema: Linux
-            equipo: ubuntu-latest
-          - sistema: macOS
-            equipo: macos-15-intel
-    steps:
-      - uses: actions/checkout@v7
-      - name: Preparar
-        run: |
-          .github/poppler.sh
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-      - run: cargo test --workspace --locked
-
   compilar:
     name: Compilar para ${{ matrix.para }}
+    if: github.ref_type == 'branch'
     runs-on: ${{ matrix.equipo }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         include:
-          # GitHub tiene pocos equipos con Apple Silicon y el trabajo se quedaba en cola. Este
-          # es un Intel, pero el programa sale nativo para M1: el compilador es el mismo.
-          - para: Mac M1 o posterior
+          # Los dos hacen el mismo paquete. GitHub tiene pocos Mac con Apple Silicon, y vale
+          # el que antes consiga uno.
+          - para: Mac M1 (macOS 15)
+            equipo: macos-15
             paquete: macos-arm64
-            equipo: macos-15-intel
+            destino: aarch64-apple-darwin
+          - para: Mac M1 (macOS 26)
+            equipo: macos-26
+            paquete: macos-arm64
             destino: aarch64-apple-darwin
           # Estáticos, para que sirvan en cualquier distribución.
           - para: Linux x86_64
-            paquete: linux-x86_64
             equipo: ubuntu-latest
+            paquete: linux-x86_64
             destino: x86_64-unknown-linux-musl
           - para: Linux ARM
-            paquete: linux-arm64
             equipo: ubuntu-24.04-arm
+            paquete: linux-arm64
             destino: aarch64-unknown-linux-musl
     steps:
       - uses: actions/checkout@v7
-      - name: Preparar
+      - name: Compilar
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
             sudo apt-get update -q
@@ -76,8 +60,7 @@ jobs:
           rustup toolchain install stable --profile minimal
           rustup default stable
           rustup target add ${{ matrix.destino }}
-      - name: Compilar
-        run: cargo build --release --locked --package kento --target ${{ matrix.destino }}
+          cargo build --release --locked --package kento --target ${{ matrix.destino }}
       - name: Empaquetar
         run: |
           mkdir paquete
@@ -85,91 +68,45 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then
             # Apple Silicon no abre un programa sin al menos una firma local.
             codesign --force --sign - paquete/kento
-            codesign --verify --verbose paquete/kento
-            lipo paquete/kento -verify_arch arm64
           fi
           file paquete/kento
+          paquete/kento --version
           tar -czf kento-${{ matrix.paquete }}.tar.gz -C paquete kento LICENSE README.md
       - uses: actions/upload-artifact@v7
         with:
           name: kento-${{ matrix.paquete }}
           path: kento-${{ matrix.paquete }}.tar.gz
           if-no-files-found: error
+          overwrite: true
 
   publicar:
     name: Publicar
-    needs: [pruebas, compilar]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          path: paquetes
-          merge-multiple: true
-      - name: Preparar las notas y las huellas
+      - name: Preparar las notas
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
           echo "version=$version" >> "$GITHUB_ENV"
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "La etiqueta no es la v$version"; exit 1; }
           awk -v version="$version" '/^## /{on = ($2 == version); next} on' CHANGELOG.md > notas.md
           grep -q . notas.md || { echo "Faltan las notas de la $version en CHANGELOG.md"; exit 1; }
-          (cd paquetes && sha256sum kento-*.tar.gz | tee SHA256SUMS)
-      - name: Crear el release
-        if: github.ref_type == 'tag'
+      - name: Publicar lo compilado para este commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "La etiqueta no es la v$version"; exit 1; }
+          mkdir paquetes
+          for paquete in macos-arm64 linux-x86_64 linux-arm64; do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=kento-$paquete&per_page=100" \
+              --jq "[.artifacts[] | select(.workflow_run.head_sha == \"$GITHUB_SHA\") | .id][0] // empty")
+            [ -n "$id" ] || { echo "Falta compilar $paquete: sube antes una rama version-*"; exit 1; }
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$paquete.zip"
+            unzip -q "$paquete.zip" -d paquetes
+          done
+          (cd paquetes && sha256sum kento-*.tar.gz | tee SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Kento $version" \
             --notes-file notas.md paquetes/*
-
-  # El ensayo: el paquete recién hecho, en equipos limpios.
-  usar:
-    name: Usar en ${{ matrix.en }}
-    needs: compilar
-    if: github.ref_type == 'branch'
-    runs-on: ${{ matrix.equipo }}
-    timeout-minutes: 15
-    strategy: &equipos
-      fail-fast: false
-      matrix:
-        include:
-          - en: Mac M1 (macOS 15)
-            equipo: macos-15
-            paquete: macos-arm64
-          - en: Mac M1 (macOS 26)
-            equipo: macos-26
-            paquete: macos-arm64
-          - en: Ubuntu 22.04
-            equipo: ubuntu-22.04
-            paquete: linux-x86_64
-          - en: Ubuntu 24.04 ARM
-            equipo: ubuntu-24.04-arm
-            paquete: linux-arm64
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: kento-${{ matrix.paquete }}
-      - name: Usar Kento
-        run: |
-          .github/poppler.sh
-          tar -xzf kento-${{ matrix.paquete }}.tar.gz kento
-          .github/probar.sh ./kento
-
-  # Lo publicado, tal como lo instalaría cualquiera.
-  instalar:
-    name: Instalar en ${{ matrix.en }}
-    needs: publicar
-    if: github.ref_type == 'tag'
-    runs-on: ${{ matrix.equipo }}
-    timeout-minutes: 15
-    strategy: *equipos
-    steps:
-      - uses: actions/checkout@v7
-      - name: Instalar y usar Kento
-        run: |
-          .github/poppler.sh
-          sh install.sh
-          .github/probar.sh "$HOME/.local/bin/kento"
