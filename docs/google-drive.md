@@ -19,19 +19,18 @@ quieras:
 5. **Crea el cliente:** en *Clients*, *Create client*, de tipo *Desktop app*. Descarga el JSON
    en ese momento, porque después ya no se puede ver el secreto completo.
 
-Guarda ese archivo donde no lo compartas. Si lo dejas en esta carpeta, llámalo
-`credenciales.json`: git está avisado para no incluirlo en ningún commit.
+Guarda ese archivo donde no lo compartas.
 
-## Probarlo
+## Usarlo
 
 ```sh
-cargo run -p kento-drive-sync --example drive -- login credenciales.json
-cargo run -p kento-drive-sync --example drive -- backup mi-biblioteca
-cargo run -p kento-drive-sync --example drive -- restore otra-carpeta
+kento login credenciales.json
+kento backup
+kento restore
 ```
 
-`login` muestra una dirección: ábrela en el navegador del mismo equipo y acepta. Solo hace
-falta la primera vez.
+`login` abre el navegador para que des permiso. Solo hace falta la primera vez. `restore`
+sirve para rehacer la biblioteca en otro equipo, o para bajar los PDF que falten en este.
 
 ## Qué hace, y qué no
 

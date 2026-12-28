@@ -1,0 +1,81 @@
+//! `kento`, la biblioteca desde la terminal.
+
+mod args;
+mod drive;
+mod text;
+mod works;
+
+use std::{
+    env,
+    error::Error,
+    io::{self, Write},
+    path::PathBuf,
+    process::ExitCode,
+};
+
+use args::{Args, Command};
+
+type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
+
+fn main() -> ExitCode {
+    let mut out = io::stdout().lock();
+    let result = args::parse(env::args_os().skip(1))
+        .map_err(Into::into)
+        .and_then(|args| run(args, &mut out));
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        // Quien leía ya no quiere más, como en `kento list | head`.
+        Err(error) if is_broken_pipe(error.as_ref()) => ExitCode::SUCCESS,
+        Err(error) => {
+            let _ = out.flush();
+            eprintln!("kento: {}", text::with_causes(error.as_ref()));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(args: Args, out: &mut dyn Write) -> Result {
+    let root = root(args.library)?;
+    let existing = || works::library(&root);
+    match args.command {
+        Command::Help => write!(out, "{}", args::HELP)?,
+        Command::Version => writeln!(out, "kento {}", env!("CARGO_PKG_VERSION"))?,
+        Command::Add { pdfs, offline } => works::add(&root, &pdfs, offline, out)?,
+        Command::List => works::list(&existing()?, out)?,
+        Command::Search(words) => works::search(&existing()?, &words, out)?,
+        Command::Open(item) => works::open(&existing()?, item, out)?,
+        Command::Show(item) => works::show(&existing()?, item, out)?,
+        Command::Use {
+            item,
+            field,
+            source,
+        } => works::use_proposal(&mut existing()?, item, field, source, out)?,
+        Command::Confirm(item) => works::confirm(&mut existing()?, item, out)?,
+        Command::Reopen(item) => works::reopen(&mut existing()?, item, out)?,
+        Command::Refresh(items) => works::refresh(&mut existing()?, &items, out)?,
+        Command::Duplicates => works::duplicates(&existing()?, out)?,
+        Command::Merge {
+            keep,
+            discard,
+            sure,
+        } => works::merge(&mut existing()?, keep, discard, sure, out)?,
+        Command::Distinct(a, b) => works::distinct(&mut existing()?, a, b, out)?,
+        Command::Login(credentials) => drive::login(&credentials, out)?,
+        Command::Backup => drive::backup(&mut existing()?, out)?,
+        Command::Restore(copy) => drive::restore(&root, copy, out)?,
+    }
+    Ok(())
+}
+
+fn root(chosen: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(root) = chosen.or_else(|| env::var_os("KENTO_LIBRARY").map(Into::into)) {
+        return Ok(root);
+    }
+    let home = env::home_dir().ok_or("no se encuentra tu carpeta de usuario")?;
+    Ok(home.join("Kento"))
+}
+
+fn is_broken_pipe(error: &(dyn Error + 'static)) -> bool {
+    let error = error.downcast_ref::<io::Error>();
+    error.is_some_and(|error| error.kind() == io::ErrorKind::BrokenPipe)
+}

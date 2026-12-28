@@ -1,0 +1,335 @@
+//! Lo que se escribe en la terminal.
+
+use std::{ffi::OsString, path::PathBuf};
+
+use kento_core::{Field, ItemId, Source};
+use lexopt::Arg;
+
+use crate::text;
+
+pub const HELP: &str = "\
+Gestiona tus artículos y tesis en tu propio equipo.
+
+Uso: kento [--library CARPETA] ORDEN
+
+Añadir y encontrar
+  add PDF...            Añade PDF y busca su metadata (con --offline, sin internet)
+  list                  Muestra todas las obras
+  search PALABRA...     Busca en títulos, autores, resúmenes y el texto de los PDF
+  open OBRA             Abre su PDF
+
+Revisar
+  show OBRA             Muestra de dónde salió cada dato, qué falta y a qué se parece
+  use OBRA DATO FUENTE  Usa lo que dice otra fuente, como en: kento use 3 fecha pdf
+  confirm OBRA          Da por buena su metadata
+  reopen OBRA           La deja otra vez sin confirmar
+  refresh OBRA...       Vuelve a preguntar por ella; respeta lo que hayas cambiado
+
+Posibles copias
+  duplicates            Muestra las obras que podrían ser la misma
+  merge OBRA OTRA       Une dos que son la misma: se queda la primera
+  distinct OBRA OTRA    Deja de avisar de que esas dos se parecen
+
+Google Drive
+  login CREDENCIALES    Inicia sesión, con el JSON que descargas de Google Cloud
+  backup                Sube lo que falte
+  restore [COPIA]       Rehace la biblioteca, o baja los PDF que le falten
+
+OBRA es el número que muestran `list` y `search`. La biblioteca está en ~/Kento, salvo
+que indiques otra carpeta con --library o en la variable KENTO_LIBRARY.
+";
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Args {
+    pub library: Option<PathBuf>,
+    pub command: Command,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Command {
+    Help,
+    Version,
+    Add {
+        pdfs: Vec<PathBuf>,
+        offline: bool,
+    },
+    List,
+    Search(String),
+    Open(ItemId),
+    Show(ItemId),
+    Use {
+        item: ItemId,
+        field: Field,
+        source: Source,
+    },
+    Confirm(ItemId),
+    Reopen(ItemId),
+    Refresh(Vec<ItemId>),
+    Duplicates,
+    Merge {
+        keep: ItemId,
+        discard: ItemId,
+        /// Sin preguntar.
+        sure: bool,
+    },
+    Distinct(ItemId, ItemId),
+    Login(PathBuf),
+    Backup,
+    /// Qué copia, contando desde la más reciente.
+    Restore(Option<usize>),
+}
+
+/// Lee lo que sigue a `kento`. El error es un mensaje para quien lo escribió.
+pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
+    let mut parser = lexopt::Parser::from_args(args);
+    let (mut library, mut offline, mut sure) = (None, false, false);
+    let mut words = Vec::new();
+    while let Some(arg) = parser.next().map_err(|error| error.to_string())? {
+        match arg {
+            Arg::Short('h') | Arg::Long("help") => return Ok(alone(Command::Help)),
+            Arg::Short('V') | Arg::Long("version") => return Ok(alone(Command::Version)),
+            Arg::Long("offline") => offline = true,
+            Arg::Long("yes") => sure = true,
+            Arg::Long("library") => {
+                let folder = parser
+                    .value()
+                    .map_err(|_| "falta la carpeta de --library")?;
+                library = Some(PathBuf::from(folder));
+            }
+            Arg::Value(word) => words.push(word),
+            Arg::Short(option) => return Err(format!("no existe la opción «-{option}»")),
+            Arg::Long(option) => return Err(format!("no existe la opción «--{option}»")),
+        }
+    }
+
+    let mut words = words.into_iter();
+    let Some(name) = words.next() else {
+        return Ok(alone(Command::Help));
+    };
+    let name = name.to_string_lossy();
+    let command = read(&name, words.collect(), offline, sure)?;
+    if offline && !matches!(command, Command::Add { .. }) {
+        return Err(format!("«{name}» no tiene la opción --offline"));
+    }
+    if sure && !matches!(command, Command::Merge { .. }) {
+        return Err(format!("«{name}» no tiene la opción --yes"));
+    }
+    Ok(Args { library, command })
+}
+
+const fn alone(command: Command) -> Args {
+    Args {
+        library: None,
+        command,
+    }
+}
+
+fn read(name: &str, rest: Vec<OsString>, offline: bool, sure: bool) -> Result<Command, String> {
+    let texts: Vec<_> = rest.iter().map(|word| word.to_string_lossy()).collect();
+    let texts: Vec<&str> = texts.iter().map(AsRef::as_ref).collect();
+    Ok(match (name, texts.as_slice()) {
+        ("help", _) => Command::Help,
+        ("add", [_, ..]) => Command::Add {
+            pdfs: rest.into_iter().map(PathBuf::from).collect(),
+            offline,
+        },
+        ("list", []) => Command::List,
+        ("search", [_, ..]) => Command::Search(texts.join(" ")),
+        ("open", [item]) => Command::Open(id(item)?),
+        ("show", [item]) => Command::Show(id(item)?),
+        ("use", [item, field, source]) => Command::Use {
+            item: id(item)?,
+            field: text::field(field)
+                .ok_or_else(|| not_one_of(field, "un dato", text::fields()))?,
+            source: Source::parse(&source.to_lowercase()).ok_or_else(|| {
+                let sources = Source::ALL.iter().map(|source| source.as_str());
+                not_one_of(source, "una fuente", sources)
+            })?,
+        },
+        ("confirm", [item]) => Command::Confirm(id(item)?),
+        ("reopen", [item]) => Command::Reopen(id(item)?),
+        ("refresh", items @ [_, ..]) => Command::Refresh(
+            items
+                .iter()
+                .map(|item| id(item))
+                .collect::<Result<_, _>>()?,
+        ),
+        ("duplicates", []) => Command::Duplicates,
+        ("merge", [keep, discard]) => Command::Merge {
+            keep: id(keep)?,
+            discard: id(discard)?,
+            sure,
+        },
+        ("distinct", [a, b]) => Command::Distinct(id(a)?, id(b)?),
+        ("login", [_]) => match rest.into_iter().next() {
+            Some(path) => Command::Login(path.into()),
+            None => Command::Help,
+        },
+        ("backup", []) => Command::Backup,
+        ("restore", []) => Command::Restore(None),
+        ("restore", [copy]) => match copy.parse() {
+            Ok(copy) if copy > 0 => Command::Restore(Some(copy)),
+            _ => return Err(format!("«{copy}» no es el número de una copia")),
+        },
+        _ => return Err(usage(name)),
+    })
+}
+
+fn id(text: &str) -> Result<ItemId, String> {
+    let number = text.parse().map(ItemId);
+    number.map_err(|_| format!("«{text}» no es el número de una obra"))
+}
+
+fn not_one_of<'a>(text: &str, what: &str, valid: impl Iterator<Item = &'a str>) -> String {
+    let valid: Vec<&str> = valid.collect();
+    format!("«{text}» no es {what}. Puede ser: {}", valid.join(", "))
+}
+
+/// Cómo se usa esa orden, sacado de la ayuda para no escribirlo dos veces.
+fn usage(name: &str) -> String {
+    let line = HELP.lines().find_map(|line| {
+        let line = line.strip_prefix("  ")?;
+        let usage = line.split("  ").next()?;
+        (usage.split(' ').next() == Some(name)).then_some(usage)
+    });
+    match line {
+        Some(line) => format!("se usa así: kento {line}"),
+        None => format!("no existe la orden «{name}». `kento help` muestra las que hay"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use kento_core::{Field, ItemId, Source};
+
+    use super::{Args, Command, HELP, parse};
+
+    fn read(line: &str) -> Result<Args, String> {
+        parse(line.split_whitespace().map(Into::into))
+    }
+
+    fn command(line: &str) -> Result<Command, String> {
+        read(line).map(|args| args.command)
+    }
+
+    #[test]
+    fn every_command_is_understood() {
+        let (three, seven) = (ItemId(3), ItemId(7));
+        let pdfs = vec![PathBuf::from("a.pdf"), "b.pdf".into()];
+        for (line, expected) in [
+            ("", Command::Help),
+            ("help add", Command::Help),
+            ("list -h", Command::Help),
+            ("--version", Command::Version),
+            (
+                "add a.pdf b.pdf",
+                Command::Add {
+                    pdfs: pdfs.clone(),
+                    offline: false,
+                },
+            ),
+            (
+                "add a.pdf --offline b.pdf",
+                Command::Add {
+                    pdfs,
+                    offline: true,
+                },
+            ),
+            ("list", Command::List),
+            (
+                "search red neuronal",
+                Command::Search("red neuronal".into()),
+            ),
+            ("open 3", Command::Open(three)),
+            ("show 3", Command::Show(three)),
+            (
+                "use 3 fecha pdf",
+                Command::Use {
+                    item: three,
+                    field: Field::Date,
+                    source: Source::Pdf,
+                },
+            ),
+            (
+                "use 3 TITULO Crossref",
+                Command::Use {
+                    item: three,
+                    field: Field::Title,
+                    source: Source::Crossref,
+                },
+            ),
+            ("confirm 3", Command::Confirm(three)),
+            ("reopen 3", Command::Reopen(three)),
+            ("refresh 3 7", Command::Refresh(vec![three, seven])),
+            ("duplicates", Command::Duplicates),
+            (
+                "merge 3 7",
+                Command::Merge {
+                    keep: three,
+                    discard: seven,
+                    sure: false,
+                },
+            ),
+            (
+                "merge --yes 3 7",
+                Command::Merge {
+                    keep: three,
+                    discard: seven,
+                    sure: true,
+                },
+            ),
+            ("distinct 3 7", Command::Distinct(three, seven)),
+            ("login c.json", Command::Login("c.json".into())),
+            ("backup", Command::Backup),
+            ("restore", Command::Restore(None)),
+            ("restore 2", Command::Restore(Some(2))),
+        ] {
+            assert_eq!(command(line), Ok(expected), "{line}");
+        }
+    }
+
+    #[test]
+    fn the_library_can_go_anywhere_in_the_line() {
+        for line in ["--library x list", "list --library x", "--library=x list"] {
+            assert_eq!(
+                read(line).ok().and_then(|args| args.library),
+                Some("x".into()),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn mistakes_are_explained() {
+        for (line, message) in [
+            (
+                "borrar",
+                "no existe la orden «borrar». `kento help` muestra las que hay",
+            ),
+            ("add", "se usa así: kento add PDF..."),
+            ("list todo", "se usa así: kento list"),
+            ("merge 3", "se usa así: kento merge OBRA OTRA"),
+            ("show uno", "«uno» no es el número de una obra"),
+            ("restore 0", "«0» no es el número de una copia"),
+            ("list --todo", "no existe la opción «--todo»"),
+            ("list -x", "no existe la opción «-x»"),
+            ("list --offline", "«list» no tiene la opción --offline"),
+            ("backup --yes", "«backup» no tiene la opción --yes"),
+            ("list --library", "falta la carpeta de --library"),
+            (
+                "use 3 fecha google",
+                "«google» no es una fuente. Puede ser: crossref, openalex, arxiv, pdf",
+            ),
+        ] {
+            assert_eq!(command(line), Err(message.to_owned()), "{line}");
+        }
+        assert!(command("use 3 color pdf").is_err_and(|error| error.contains("título, autores")));
+    }
+
+    #[test]
+    fn the_help_fits_in_a_terminal() {
+        assert!(HELP.lines().all(|line| line.chars().count() <= 88));
+    }
+}

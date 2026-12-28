@@ -15,7 +15,10 @@ chrono = { version = "0.4", default-features = false }
 flate2 = "1"
 getrandom = { version = "0.4", features = ["std"] }
 kento-core = { path = "crates/core" }
+kento-drive-sync = { path = "crates/drive_sync" }
+kento-extractor = { path = "crates/extractor" }
 lazy-regex = "3"
+lexopt = "0.3"
 percent-encoding = "2"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "query", "rustls"] }
 roxmltree = "0.21"
@@ -26,6 +29,12 @@ sha2 = "0.11"
 tempfile = "3"
 thiserror = "2"
 unicode-normalization = "0.1"
+
+# Lo que se publica: más pequeño, a cambio de tardar más en compilar.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
