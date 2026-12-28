@@ -9,11 +9,15 @@ use crate::poppler::PdfContent;
 const PAGES: usize = 3;
 
 /// Lo encontrado, lo más probable primero. Un DOI o un arXiv pueden ser de otra
-/// obra: quien los use debe comprobarlos.
+/// obra: quien los use debe comprobarlos, salvo los que se sabe que son propios.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Identifiers {
     pub dois: Vec<Doi>,
     pub arxiv_ids: Vec<ArxivId>,
+    /// El que la editorial guardó en la metadata del archivo.
+    pub own_doi: Option<Doi>,
+    /// El del sello que arXiv imprime en el margen.
+    pub own_arxiv_id: Option<ArxivId>,
     pub handle: Option<Handle>,
     pub isbn: Option<Isbn>,
     pub issn: Option<Issn>,
@@ -28,7 +32,7 @@ pub fn find(content: &PdfContent) -> Identifiers {
         text.push_str(page);
     }
 
-    let mut arxiv_ids = arxiv_ids(&text);
+    let (own_arxiv_id, mut arxiv_ids) = arxiv_ids(&text);
     let mut dois = dois(&text);
     // arXiv también da un DOI a cada artículo: es su mismo identificador.
     dois.retain(|doi| match doi.as_str().strip_prefix("10.48550/arxiv.") {
@@ -54,6 +58,10 @@ pub fn find(content: &PdfContent) -> Identifiers {
             )
             .ok()
         }),
+        own_doi: self::dois(&content.info.rest)
+            .into_iter()
+            .find(|doi| dois.contains(doi)),
+        own_arxiv_id,
         dois,
         arxiv_ids,
         handle,
@@ -88,23 +96,22 @@ fn continued_on_next_line(raw: &str, rest: &str) -> Option<String> {
     continues.then(|| format!("{raw}{next}"))
 }
 
-fn arxiv_ids(text: &str) -> Vec<ArxivId> {
-    let mut found = Vec::new();
-    // El sello del margen, «arXiv:1706.03762v5 [cs.CL] 6 Dec 2017», es el del propio
-    // artículo. Los demás pueden ser citas.
-    let stamp = regex!(r"arXiv:(\S+) \[[\w.-]+\] +\d{1,2} \w{3} \d{4}");
+/// El del sello, si lo hay, y todos los que aparecen, con ese primero.
+fn arxiv_ids(text: &str) -> (Option<ArxivId>, Vec<ArxivId>) {
+    let read = |id: &str| ArxivId::parse(id).ok();
+    // «arXiv:1706.03762v5 [cs.CL] 6 Dec 2017» o, hasta 2007, «arXiv:hep-th/9711200v3
+    // 22 Jan 1998». Nadie cita así, de modo que es el del propio artículo.
+    let stamp = regex!(r"arXiv:(\S+?v\d+)\s+(?:\[[\w.-]+\]\s+)?\d{1,2} [A-Z][a-z]{2} \d{4}")
+        .captures(text)
+        .and_then(|stamp| read(&stamp[1]));
+    let mut found: Vec<ArxivId> = stamp.iter().cloned().collect();
     let any = regex!(
         r"(?i)\barxiv(?:\.org/(?:abs|pdf|html)/|:\s?)(\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z]{2})?/\d{7})"
     );
-    for pattern in [stamp, any] {
-        for captures in pattern.captures_iter(text) {
-            let id = captures
-                .get(1)
-                .and_then(|id| ArxivId::parse(id.as_str()).ok());
-            push_new(&mut found, id);
-        }
+    for captures in any.captures_iter(text) {
+        push_new(&mut found, read(&captures[1]));
     }
-    found
+    (stamp, found)
 }
 
 /// La dirección de la obra en un repositorio institucional.
@@ -187,6 +194,27 @@ mod tests {
             .iter()
             .map(ToString::to_string)
             .collect()
+    }
+
+    #[test]
+    fn some_identifiers_are_known_to_be_its_own() {
+        let mut content = PdfContent {
+            pages: vec![
+                "Véase 10.1000/ajeno\narXiv:1409.0473\narXiv:hep-th/9711200v3  22 Jan 1998".into(),
+            ],
+            ..PdfContent::default()
+        };
+        let own = |content: &PdfContent| {
+            let found = find(content);
+            (
+                found.own_doi.map(|id| id.to_string()),
+                found.own_arxiv_id.map(|id| id.to_string()),
+            )
+        };
+        assert_eq!(own(&content), (None, Some("hep-th/9711200".into())));
+        content.info.rest = "Revista, doi:10.1000/propio".into();
+        assert_eq!(own(&content).0.as_deref(), Some("10.1000/propio"));
+        assert_eq!(own(&PdfContent::default()), (None, None));
     }
 
     fn arxiv_ids(text: &str) -> Vec<String> {

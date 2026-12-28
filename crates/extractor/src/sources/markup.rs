@@ -15,6 +15,8 @@ pub fn paragraphs(markup: &str) -> String {
     let text = collapse(&escaped_once(markup));
     // La fórmula viene dos veces: en LaTeX y en MathML.
     let text = regex_replace_all!(r"<(?:jats:)?tex-math\b.*?</(?:jats:)?tex-math>", &text, "");
+    // El encabezado puede ir en versalitas: «A<sc>bstract</sc>».
+    let text = regex_replace_all!(r"</?(?:jats:)?(?:sc|bold|italic|b|i)>", &text, "");
     let text = regex_replace_all!(
         r"(?i)<(?:jats:)?title>\s*(?:abstract|summary|resumen|resumo)[\s:.]*</(?:jats:)?title>",
         &text,
@@ -97,6 +99,8 @@ mod tests {
         let jats =
             "<jats:title>Abstract</jats:title><jats:p>Twenty‐two\n  beagles were divided.</jats:p>";
         assert_eq!(paragraphs(jats), "Twenty‐two beagles were divided.");
+        let jats = "<jats:title>A<jats:sc>bstract</jats:sc></jats:title><jats:p>We study</jats:p>";
+        assert_eq!(paragraphs(jats), "We study");
         assert_eq!(paragraphs("Sin etiquetas."), "Sin etiquetas.");
         assert_eq!(paragraphs("<jats:p> </jats:p>"), "");
     }

@@ -2,6 +2,7 @@ use kento_core::{Contributor, Doi, Issn, ItemData, ItemType, PartialDate};
 use serde_json::Value;
 
 use super::markup::one_line;
+use crate::names::calm_field;
 
 /// Lee una obra de `/works/{id}`.
 pub fn read(work: &Value) -> ItemData {
@@ -103,7 +104,7 @@ fn contributor(authorship: &Value) -> Option<Contributor> {
         && !given.contains(|c: char| c.is_ascii_digit())
         && !given.is_empty()
     {
-        return Contributor::person(Some(given), family).ok();
+        return Contributor::person(Some(&calm_field(given)), &calm_field(family)).ok();
     }
     Contributor::literal(name).ok()
 }
@@ -132,7 +133,7 @@ mod tests {
             "publication_date": "2020-05-27",
             "language": "es",
             "authorships": [
-                {"raw_author_name": "Quispe Mamani, José", "author": {"display_name": "José Quispe"}},
+                {"raw_author_name": "QUISPE MAMANI, José", "author": {"display_name": "José Quispe"}},
                 {"raw_author_name": null, "author": {"display_name": "Ana Paz"}},
                 {"raw_author_name": "Zarauza, José, -1948", "author": {}},
                 {"raw_author_name": "Pereira, David; id_orcid 0000-0002-6492-6035", "author": {}},

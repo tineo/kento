@@ -61,9 +61,9 @@ fn heading(line: &str, page: usize) -> Option<(&'static str, &str)> {
     if let Some(language) = language(&squash(without_number(line))) {
         return Some((language, ""));
     }
-    // «Abstract—We present...», «Resumen. El trabajo...», «Abstract We present...»
+    // «Abstract—We present...», «Resumen / El trabajo...», «Abstract We present...»
     let (_, word, text) = regex_captures!(
-        r"(?i)^(abstract|summary|resumen|resumo)(?-i)(?:\s*[:.—–-]+\s*|\s+)(\p{Lu}.{20,})$",
+        r"(?i)^(abstract|summary|resumen|resumo)(?-i)(?:\s*[:.—–/|-]+\s*|\s+)(\p{Lu}.{20,})$",
         line
     )?;
     Some((language(&word.to_lowercase())?, text))
@@ -255,6 +255,7 @@ mod tests {
             "a b s t r a c t\n\n",
             "Abstract—",
             "Abstract. ",
+            "Abstract / ",
             "ABSTRACT: ",
             "Abstract ",
             "1. Abstract\n",

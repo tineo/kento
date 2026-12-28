@@ -15,25 +15,37 @@ use kento_core::{ArxivId, Doi, ItemData};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use reqwest::{
     StatusCode,
-    blocking::{Client, RequestBuilder},
+    blocking::{Client, RequestBuilder, Response},
+    header::RETRY_AFTER,
 };
 use serde_json::Value;
 
 /// Cómo conectarse a los servicios. Los valores por defecto sirven tal cual.
-#[derive(Debug, Clone)]
+///
+/// No implementa `Debug` a propósito: lleva una clave, que acabaría en los registros.
+#[derive(Clone)]
 pub struct ServicesConfig {
     pub user_agent: String,
     /// Correo de contacto. Crossref atiende mejor a quien se identifica, pero es
     /// opcional y solo se envía si se indica aquí.
     pub contact_email: Option<String>,
-    /// Clave gratuita de OpenAlex, de <https://openalex.org/settings/api>. Sin ella
-    /// el servicio funciona con un límite diario muy bajo.
+    /// Clave gratuita de OpenAlex, de <https://openalex.org/settings/api>. Su
+    /// documentación la pide, aunque consultar una obra suelta funciona sin ella.
     pub openalex_key: Option<String>,
     pub timeout: Duration,
+    /// Cuánto esperar para repetir una consulta que el servicio rechazó por ir muy
+    /// deprisa. Se duplica en cada intento.
+    pub retry_pause: Duration,
     pub crossref_url: String,
     pub openalex_url: String,
     pub arxiv_url: String,
 }
+
+/// Cuántas veces hacer una consulta que el servicio rechaza por exceso.
+const TRIES: u32 = 4;
+
+/// Si un servicio pide esperar más que esto, se sigue sin él.
+const LONGEST_PAUSE: Duration = Duration::from_secs(30);
 
 impl Default for ServicesConfig {
     fn default() -> Self {
@@ -42,6 +54,7 @@ impl Default for ServicesConfig {
             contact_email: None,
             openalex_key: None,
             timeout: Duration::from_secs(15),
+            retry_pause: Duration::from_secs(1),
             crossref_url: "https://api.crossref.org".to_owned(),
             openalex_url: "https://api.openalex.org".to_owned(),
             arxiv_url: "https://export.arxiv.org".to_owned(),
@@ -55,8 +68,8 @@ pub enum SourceError {
     Unreachable(#[source] reqwest::Error),
     #[error("pide una clave de API")]
     KeyNeeded,
-    #[error("pide esperar antes de hacer más consultas")]
-    TooManyRequests,
+    #[error("está saturado; prueba más tarde")]
+    Busy,
     #[error("respondió con un error {0}")]
     Status(u16),
     #[error("dio una respuesta que no se entiende")]
@@ -64,7 +77,6 @@ pub enum SourceError {
 }
 
 /// Los tres servicios, listos para consultar.
-#[derive(Debug)]
 pub struct Services {
     client: Client,
     config: ServicesConfig,
@@ -95,57 +107,80 @@ impl Services {
             self.config.crossref_url,
             encode(doi.as_str())
         );
-        let mut request = self.client.get(url);
-        if let Some(email) = &self.config.contact_email {
-            request = request.query(&[("mailto", email)]);
-        }
-        let Some(body) = fetch(request, &self.crossref)? else {
-            return Ok(None);
-        };
-        let json: Value = serde_json::from_str(&body).map_err(|_| SourceError::Unreadable)?;
-        Ok(Some(crossref::read(&json["message"])))
+        let body = self.fetch(&self.crossref, || {
+            let request = self.client.get(&url);
+            match &self.config.contact_email {
+                Some(email) => request.query(&[("mailto", email)]),
+                None => request,
+            }
+        })?;
+        let json: Option<Value> = body.as_deref().map(parse).transpose()?;
+        Ok(json.map(|json| crossref::read(&json["message"])))
     }
 
     pub(crate) fn openalex(&self, doi: &Doi) -> Result<Option<ItemData>, SourceError> {
         let id = encode(&format!("https://doi.org/{doi}"));
-        let mut request = self
-            .client
-            .get(format!("{}/works/{id}", self.config.openalex_url));
-        if let Some(key) = &self.config.openalex_key {
-            request = request.bearer_auth(key);
-        }
-        let Some(body) = fetch(request, &self.openalex)? else {
-            return Ok(None);
-        };
-        let json = serde_json::from_str(&body).map_err(|_| SourceError::Unreadable)?;
-        Ok(Some(openalex::read(&json)))
+        let url = format!("{}/works/{id}", self.config.openalex_url);
+        let body = self.fetch(&self.openalex, || {
+            let request = self.client.get(&url);
+            match &self.config.openalex_key {
+                Some(key) => request.bearer_auth(key),
+                None => request,
+            }
+        })?;
+        let json = body.as_deref().map(parse).transpose()?;
+        Ok(json.map(|json| openalex::read(&json)))
     }
 
     pub(crate) fn arxiv(&self, id: &ArxivId) -> Result<Option<ItemData>, SourceError> {
-        let request = self
-            .client
-            .get(format!("{}/api/query", self.config.arxiv_url))
-            .query(&[("id_list", id.as_str())]);
-        match fetch(request, &self.arxiv)? {
-            Some(body) => arxiv::read(&body),
-            None => Ok(None),
+        let url = format!("{}/api/query", self.config.arxiv_url);
+        let body = self.fetch(&self.arxiv, || {
+            self.client.get(&url).query(&[("id_list", id.as_str())])
+        })?;
+        body.map_or(Ok(None), |feed| arxiv::read(&feed))
+    }
+
+    /// El cuerpo de la respuesta, o nada si el servicio no conoce la obra.
+    fn fetch(
+        &self,
+        throttle: &Throttle,
+        request: impl Fn() -> RequestBuilder,
+    ) -> Result<Option<String>, SourceError> {
+        let mut pause = self.config.retry_pause;
+        for attempt in 1..=TRIES {
+            throttle.wait();
+            let response = request().send().map_err(SourceError::Unreachable)?;
+            match response.status() {
+                status if status.is_success() => {
+                    return response.text().map(Some).map_err(SourceError::Unreachable);
+                }
+                StatusCode::NOT_FOUND => return Ok(None),
+                StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+                    return Err(SourceError::KeyNeeded);
+                }
+                // Con todos los intentos, o si piden esperar demasiado, se deja.
+                StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE => {
+                    let asked = retry_after(&response).unwrap_or(pause);
+                    if attempt == TRIES || asked > LONGEST_PAUSE {
+                        break;
+                    }
+                    thread::sleep(asked);
+                    pause *= 2;
+                }
+                status => return Err(SourceError::Status(status.as_u16())),
+            }
         }
+        Err(SourceError::Busy)
     }
 }
 
-/// El cuerpo de la respuesta, o nada si el servicio no conoce la obra.
-fn fetch(request: RequestBuilder, throttle: &Throttle) -> Result<Option<String>, SourceError> {
-    throttle.wait();
-    let response = request.send().map_err(SourceError::Unreachable)?;
-    match response.status() {
-        status if status.is_success() => {
-            response.text().map(Some).map_err(SourceError::Unreachable)
-        }
-        StatusCode::NOT_FOUND => Ok(None),
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(SourceError::KeyNeeded),
-        StatusCode::TOO_MANY_REQUESTS => Err(SourceError::TooManyRequests),
-        status => Err(SourceError::Status(status.as_u16())),
-    }
+fn retry_after(response: &Response) -> Option<Duration> {
+    let seconds = response.headers().get(RETRY_AFTER)?.to_str().ok()?;
+    seconds.parse().ok().map(Duration::from_secs)
+}
+
+fn parse(body: &str) -> Result<Value, SourceError> {
+    serde_json::from_str(body).map_err(|_| SourceError::Unreadable)
 }
 
 /// Codifica un identificador para la ruta de una URL. Los DOI llevan paréntesis,
@@ -160,7 +195,6 @@ fn encode(id: &str) -> String {
 }
 
 /// Espacia las consultas a un servicio.
-#[derive(Debug)]
 struct Throttle {
     interval: Duration,
     next: Mutex<Instant>,

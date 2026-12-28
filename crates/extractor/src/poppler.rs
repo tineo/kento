@@ -213,13 +213,23 @@ fn parse_info(fields: &str, xmp: String) -> Info {
 
 #[cfg(test)]
 mod tests {
-    use super::{Info, Line, Poppler, PopplerError, parse_info, parse_lines, run};
+    use super::{Info, Line, PdfContent, Poppler, PopplerError, parse_info, parse_lines, run};
+
+    #[test]
+    fn the_front_is_the_first_page_with_text() {
+        let content = PdfContent {
+            pages: vec![" \n".into(), "Carátula".into(), "Jurado".into()],
+            ..PdfContent::default()
+        };
+        assert_eq!(content.front(), "Carátula");
+        assert_eq!(PdfContent::default().front(), "");
+    }
 
     #[test]
     fn a_name_that_starts_with_a_dash_is_not_an_option() {
         let error = Poppler::default().read("-no-existe.pdf".as_ref());
         assert!(
-            matches!(&error, Err(PopplerError::Unreadable(why)) if why.contains("-no-existe.pdf")),
+            matches!(&error, Err(PopplerError::Unreadable(why)) if why.contains("/-no-existe.pdf")),
             "{error:?}"
         );
     }

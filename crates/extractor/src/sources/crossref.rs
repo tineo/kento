@@ -2,6 +2,7 @@ use kento_core::{Contributor, Doi, Isbn, Issn, ItemData, ItemType, PartialDate};
 use serde_json::Value;
 
 use super::markup::{one_line, paragraphs};
+use crate::names::calm_field;
 
 /// Lee el `message` de una respuesta de `/works/{doi}`.
 ///
@@ -71,8 +72,9 @@ fn date(parts: &Value) -> Option<PartialDate> {
 /// Una persona, con el apellido ya separado, o una institución. Hay entradas vacías.
 fn contributor(author: &Value) -> Option<Contributor> {
     let field = |name: &str| author[name].as_str().map(one_line);
-    if let Some(family) = field("family")
-        && let Ok(person) = Contributor::person(field("given").as_deref(), &family)
+    let name = |part: &str| field(part).map(|name| calm_field(&name));
+    if let Some(family) = name("family")
+        && let Ok(person) = Contributor::person(name("given").as_deref(), &family)
     {
         return Some(person);
     }
@@ -112,7 +114,7 @@ mod tests {
             "title": ["Minería informal en <i>Puno</i>"],
             "subtitle": ["impacto\n   en el agua"],
             "author": [
-                {"given": "José", "family": "Quispe Mamani", "sequence": "first"},
+                {"given": "JOSÉ", "family": "QUISPE MAMANI", "sequence": "first"},
                 {"sequence": "additional", "affiliation": []},
                 {"name": "Colectivo Agua", "sequence": "additional"}
             ],

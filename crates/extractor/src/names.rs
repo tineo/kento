@@ -107,6 +107,17 @@ pub fn calm(text: &str) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
+/// Un nombre o un apellido que da un servicio. Algunas revistas los mandan todos en
+/// mayúsculas; «JR», en cambio, son unas iniciales.
+pub fn calm_field(name: &str) -> String {
+    let is_initials = name.split_whitespace().all(|word| word.chars().count() < 4);
+    if is_initials {
+        name.to_owned()
+    } else {
+        calm(name)
+    }
+}
+
 /// Tiene letras y todas son mayúsculas.
 fn is_upper(text: &str) -> bool {
     text.contains(char::is_uppercase) && !text.contains(char::is_lowercase)
@@ -116,7 +127,7 @@ fn is_upper(text: &str) -> bool {
 mod tests {
     use kento_core::{BlankName, Contributor};
 
-    use super::{calm, parse_person};
+    use super::{calm, calm_field, parse_person};
 
     #[test]
     fn the_family_name_is_split_only_when_it_is_marked() -> Result<(), BlankName> {
@@ -185,6 +196,15 @@ mod tests {
             ("LA MOLINA", "La Molina"),
         ] {
             assert_eq!(calm(loud), calmed);
+        }
+        for (loud, calmed) in [
+            ("SAYGIN", "Saygin"),
+            ("QUISPE DE LA CRUZ", "Quispe de la Cruz"),
+            ("JR", "JR"),
+            ("J. R.", "J. R."),
+            ("De Marchis", "De Marchis"),
+        ] {
+            assert_eq!(calm_field(loud), calmed);
         }
     }
 }

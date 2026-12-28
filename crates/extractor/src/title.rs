@@ -18,29 +18,54 @@ pub fn find(content: &PdfContent, is_other: impl Fn(&str) -> bool) -> Option<Str
     let front = squash(content.front());
     let embedded = content.info.title.as_ref().filter(|title| {
         let key = squash(title);
-        title.split_whitespace().count() >= 3 && front.contains(&key)
+        title.split_whitespace().count() >= 3 && !is_furniture(title) && front.contains(&key)
     });
     if let Some(title) = embedded {
         return Some(title.clone());
     }
 
-    let mut blocks = blocks(&content.front_lines, is_other);
-    blocks.retain(|block| {
+    let blocks = blocks(&content.front_lines, is_other);
+    let could_be = |block: &Block| {
         block.text.split_whitespace().count() >= 3 && block.text.chars().count() <= MAX_LENGTH
+    };
+    let candidates = || (0..blocks.len()).filter(|&i| could_be(&blocks[i]));
+    let largest = candidates().map(|i| blocks[i].height).fold(0.0, f32::max);
+    let chosen = if is_uniform(&content.front_lines, largest) {
+        // Nada destaca, como en algunos documentos de Word: el título es lo primero.
+        candidates().next()?
+    } else {
+        // El nombre de la revista puede ir en letra un poco mayor que el título. Entre
+        // tamaños parecidos gana el texto más largo.
+        candidates()
+            .filter(|&i| blocks[i].height >= 0.9 * largest)
+            .max_by_key(|&i| blocks[i].text.chars().count())?
+    };
+
+    let title = &blocks[chosen];
+    let subtitle = blocks.get(chosen + 1).filter(|next| {
+        let gap = next.top - title.bottom;
+        title.text.ends_with(':') && gap > 0.0 && gap < 3.0 * title.height
     });
-    let largest = blocks.iter().map(|block| block.height).fold(0.0, f32::max);
-    // El nombre de la revista puede ir en letra un poco mayor que el título. Entre
-    // tamaños parecidos gana el texto más largo.
-    blocks.retain(|block| block.height >= 0.9 * largest);
-    let title = blocks
-        .into_iter()
-        .max_by_key(|block| block.text.chars().count())?;
-    Some(title.text)
+    Some(match subtitle {
+        Some(subtitle) => format!("{} {}", title.text, subtitle.text),
+        None => title.text.clone(),
+    })
+}
+
+/// Casi todo el texto de la página va en la letra más grande.
+fn is_uniform(lines: &[Line], largest: f32) -> bool {
+    let length = |line: &Line| line.text.chars().count();
+    let total: usize = lines.iter().map(length).sum();
+    let as_large = lines.iter().filter(|line| line.height >= 0.9 * largest);
+    as_large.map(length).sum::<usize>() * 5 >= total * 4
 }
 
 struct Block {
     text: String,
     height: f32,
+    /// Dónde empiezan su primera línea y la última.
+    top: f32,
+    bottom: f32,
 }
 
 /// Junta las líneas seguidas que llevan la misma letra.
@@ -48,7 +73,7 @@ fn blocks(lines: &[Line], is_other: impl Fn(&str) -> bool) -> Vec<Block> {
     let mut groups: Vec<Vec<&Line>> = Vec::new();
     let mut previous: Option<&Line> = None;
     for line in lines {
-        if is_other(&line.text) || is_contact(&line.text) {
+        if is_other(&line.text) || is_furniture(&line.text) {
             previous = None;
             continue;
         }
@@ -64,16 +89,23 @@ fn blocks(lines: &[Line], is_other: impl Fn(&str) -> bool) -> Vec<Block> {
         previous = Some(line);
     }
     let blocks = groups.into_iter().filter_map(|group| {
+        let (first, last) = (group.first()?, group.last()?);
         Some(Block {
-            height: group.first()?.height,
             text: join_lines(group.iter().map(|line| line.text.as_str())),
+            height: first.height,
+            top: first.top,
+            bottom: last.top,
         })
     });
     blocks.collect()
 }
 
-fn is_contact(line: &str) -> bool {
-    regex_is_match!(r"(?i)@|\bwww\.|https?://|\bdoi\b|\barxiv\b|\bissn\b", line)
+/// Direcciones, identificadores y cabeceras de revista, que nunca son el título.
+fn is_furniture(line: &str) -> bool {
+    regex_is_match!(
+        r"(?i)@|\bwww\.|https?://|\bdoi\b|\barxiv\b|\bissn\b|\bvol(?:ume|umen)?\.?\s*\d|\bpp\.\s*\d",
+        line
+    )
 }
 
 #[cfg(test)]
@@ -134,6 +166,22 @@ mod tests {
     }
 
     #[test]
+    fn when_nothing_stands_out_the_title_goes_first() {
+        let body = "Para orientar la tarea docente nos parece fundamental partir de un análisis";
+        let content = page(&[
+            ("Revista de Educación, vol. 12", 60.0, 11.1),
+            ("Un enfoque de enseñanza de la Astronomía:", 73.5, 11.1),
+            ("Algunas consideraciones epistemológicas", 87.1, 10.1),
+            ("Alejandro Gangui y Agustín Adúriz-Bravo", 113.4, 10.1),
+            (body, 160.0, 11.1),
+            (body, 173.0, 11.1),
+        ]);
+        let title =
+            "Un enfoque de enseñanza de la Astronomía: Algunas consideraciones epistemológicas";
+        assert_eq!(find(&content, |_| false).as_deref(), Some(title));
+    }
+
+    #[test]
     fn distant_lines_are_not_joined() {
         let content = page(&[
             ("Minería informal en Puno", 200.0, 14.0),
@@ -141,7 +189,7 @@ mod tests {
         ]);
         assert_eq!(
             find(&content, |_| false).as_deref(),
-            Some("Trabajo presentado al concurso")
+            Some("Minería informal en Puno")
         );
     }
 
@@ -168,6 +216,13 @@ mod tests {
         assert_eq!(
             find(&content, |_| false).as_deref(),
             Some("Minería Informal en Puno")
+        );
+        // Algunos PDF antiguos de arXiv guardan el sello como título.
+        content.pages[0].push_str("\narXiv:hep-th/9711200v3 22 Jan 1998");
+        content.info.title = Some("arXiv:hep-th/9711200v3 22 Jan 1998".into());
+        assert_eq!(
+            find(&content, |_| false).as_deref(),
+            Some("ALGO MUCHO MÁS GRANDE")
         );
         content.info.title = Some("Microsoft Word - tesis final2.docx".into());
         assert_eq!(

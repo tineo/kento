@@ -205,6 +205,22 @@ fn a_preprint_that_was_published_later() -> TestResult {
     Ok(())
 }
 
+/// Entre versiones, un artículo puede cambiar de título; el sello no miente.
+#[test]
+fn the_arxiv_stamp_is_trusted_even_if_the_title_changed() -> TestResult {
+    let feed = arxiv("1706.03762v9", "Un título que ya no es el del PDF", "");
+    let server = Server::start(vec![("/arxiv/", 200, feed)])?;
+    let bench = Bench::new()?;
+    let stamped = bench.online(&server, &article("arXiv:1706.03762v5 [cs.CL] 6 Dec 2017"))?;
+    assert_eq!(sources(&stamped), [Source::Arxiv, Source::Pdf]);
+
+    // Una mención cualquiera puede ser una cita, y ahí el título sí decide.
+    let mentioned = bench.online(&server, &article("Véase arXiv:1706.03762"))?;
+    assert_eq!(sources(&mentioned), [Source::Pdf]);
+    assert_eq!(mentioned.proposals[0].data.arxiv_id, None);
+    Ok(())
+}
+
 #[test]
 fn an_article_derived_from_a_thesis_is_not_a_thesis() -> TestResult {
     let server = Server::start(vec![(
@@ -220,6 +236,24 @@ fn an_article_derived_from_a_thesis_is_not_a_thesis() -> TestResult {
     Ok(())
 }
 
+/// Crossref admite una consulta a la vez por dirección, así que rechazar alguna es
+/// normal cuando se comparte la conexión.
+#[test]
+fn a_busy_service_is_asked_again() -> TestResult {
+    let work =
+        json!({"type": "journal-article", "title": [TITLE], "abstract": "<jats:p>x</jats:p>"});
+    let server = Server::start(vec![
+        ("10.1000%2Fpuno", 429, String::new()),
+        ("10.1000%2Fpuno", 503, String::new()),
+        ("10.1000%2Fpuno", 200, crossref(work)),
+    ])?;
+    let found = Bench::new()?.online(&server, &article("doi:10.1000/puno"))?;
+    assert_eq!(sources(&found), [Source::Crossref, Source::Pdf]);
+    assert_eq!(found.warnings, [""; 0]);
+    assert_eq!(server.requests().len(), 3);
+    Ok(())
+}
+
 #[test]
 fn services_that_fail_only_leave_a_warning() -> TestResult {
     let bench = Bench::new()?;
@@ -232,13 +266,13 @@ fn services_that_fail_only_leave_a_warning() -> TestResult {
     };
 
     let server = Server::start(vec![
-        ("/crossref/", 503, "<html>".into()),
+        ("/crossref/", 500, "<html>".into()),
         ("/openalex/", 401, r#"{"error": "API key required"}"#.into()),
     ])?;
     check(
         &bench.online(&server, &pdf)?,
         &[
-            "Crossref respondió con un error 503",
+            "Crossref respondió con un error 500",
             "OpenAlex pide una clave de API",
         ],
     );
@@ -251,7 +285,7 @@ fn services_that_fail_only_leave_a_warning() -> TestResult {
         &bench.online(&server, &pdf)?,
         &[
             "Crossref dio una respuesta que no se entiende",
-            "OpenAlex pide esperar antes de hacer más consultas",
+            "OpenAlex está saturado; prueba más tarde",
         ],
     );
 

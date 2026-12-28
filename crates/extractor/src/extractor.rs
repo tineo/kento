@@ -19,7 +19,6 @@ use crate::{
 const ATTEMPTS: usize = 4;
 
 /// Lee la metadata de un PDF y, si tiene servicios, la completa con ellos.
-#[derive(Debug)]
 pub struct PdfExtractor {
     poppler: Poppler,
     services: Option<Services>,
@@ -166,13 +165,15 @@ struct Lookup {
 }
 
 fn look_up(services: &Services, found: &Identifiers, opening: &Opening) -> Lookup {
-    let arxiv = search(&found.arxiv_ids, opening, |id| services.arxiv(id));
+    let arxiv = search(&found.arxiv_ids, &found.own_arxiv_id, opening, |id| {
+        services.arxiv(id)
+    });
 
     // arXiv suele saber con qué DOI se publicó después el artículo.
     let mut dois = found.dois.clone();
     let published = arxiv.confirmed.as_ref().and_then(|data| data.doi.clone());
     dois.extend(published.filter(|doi| !found.dois.contains(doi)));
-    let crossref = search(&dois, opening, |doi| services.crossref(doi));
+    let crossref = search(&dois, &found.own_doi, opening, |doi| services.crossref(doi));
 
     // OpenAlex conoce DOI que no son de Crossref y muchos abstracts que faltan ahí.
     let pending = match &crossref.confirmed {
@@ -180,7 +181,9 @@ fn look_up(services: &Services, found: &Identifiers, opening: &Opening) -> Looku
         Some(data) => data.doi.iter().cloned().collect(),
         None => without(dois, &crossref.foreign_ids()),
     };
-    let openalex = search(&pending, opening, |doi| services.openalex(doi));
+    let openalex = search(&pending, &found.own_doi, opening, |doi| {
+        services.openalex(doi)
+    });
 
     let mut warnings = Vec::new();
     for (name, failure) in [
@@ -236,9 +239,12 @@ impl<Id: Clone> Search<Id> {
     }
 }
 
-/// Pregunta por cada identificador hasta dar con el de esta obra.
-fn search<Id: Clone>(
+/// Pregunta por cada identificador hasta dar con el de esta obra. De `own` ya se sabe
+/// que lo es: su título no tiene que coincidir, porque puede cambiar entre versiones o
+/// estar traducido.
+fn search<Id: Clone + PartialEq>(
     ids: &[Id],
+    own: &Option<Id>,
     opening: &Opening,
     ask: impl Fn(&Id) -> Result<Option<ItemData>, SourceError>,
 ) -> Search<Id> {
@@ -258,7 +264,7 @@ fn search<Id: Clone>(
             }
         };
         match &data.title {
-            Some(title) if opening.shows(title) => {
+            Some(title) if own.as_ref() == Some(id) || opening.shows(title) => {
                 search.confirmed = Some(data);
                 break;
             }

@@ -12,7 +12,8 @@ use kento_extractor::{Services, ServicesConfig};
 
 use crate::TestResult;
 
-/// Un trozo de la dirección, y el estado y el cuerpo con que se responde.
+/// Un trozo de la dirección, y el estado y el cuerpo con que se responde. Si hay
+/// varias para la misma dirección, se usan por orden y la última se repite.
 pub type Route = (&'static str, u16, String);
 
 pub struct Server {
@@ -38,6 +39,7 @@ impl Server {
     pub fn config(&self) -> ServicesConfig {
         ServicesConfig {
             timeout: Duration::from_secs(5),
+            retry_pause: Duration::ZERO,
             crossref_url: format!("{}/crossref", self.url),
             openalex_url: format!("{}/openalex", self.url),
             arxiv_url: format!("{}/arxiv", self.url),
@@ -62,16 +64,20 @@ fn answer(mut stream: TcpStream, routes: &[Route], log: &Mutex<Vec<String>>) -> 
     let mut request = String::new();
     let mut reader = BufReader::new(stream.try_clone()?);
     while !request.ends_with("\r\n\r\n") && reader.read_line(&mut request)? > 0 {}
-    let path = request.split(' ').nth(1).unwrap_or_default();
-    let (status, body) = routes
+    let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
+    let mut log = log.lock().unwrap_or_else(PoisonError::into_inner);
+    let earlier = log.iter().filter(|request| request.contains(&path)).count();
+    log.push(request);
+    drop(log);
+
+    let matching: Vec<&Route> = routes
         .iter()
-        .find(|(fragment, ..)| path.contains(fragment))
-        .map_or((404, "Resource not found."), |(_, status, body)| {
-            (*status, body)
-        });
-    log.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .push(request);
+        .filter(|(fragment, ..)| path.contains(fragment))
+        .collect();
+    let route = matching.get(earlier).or(matching.last());
+    let (status, body) = route.map_or((404, "Resource not found."), |(_, status, body)| {
+        (*status, body)
+    });
     write!(
         stream,
         "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
