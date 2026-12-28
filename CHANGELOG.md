@@ -12,6 +12,9 @@ Cita en Google Docs, en APA 7 y APA 6.
   corregido a mano. Lo que corrijas en Kento llega al documento al actualizar.
 - **Citar** enseña ahora la cita y la referencia en APA 7 y APA 6, además de LaTeX. Al pegarlas en
   Word o Google Docs llegan con sus cursivas y su sangría.
+- **La universidad ya no sale como autor.** Muchas revistas peruanas la mandan así a Crossref: en
+  una muestra, 4 de cada 10 artículos. Para corregir los que ya tengas, ábrelos y pulsa **Volver a
+  preguntar**.
 
 El panel se ha probado con un Google Docs simulado, no con uno de verdad. Pruébalo antes en una
 copia de tu documento.

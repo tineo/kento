@@ -27,7 +27,7 @@ pub fn read(work: &Value) -> ItemData {
     data.doi = text(&work["DOI"]).and_then(|doi| Doi::parse(&doi).ok());
     data.isbn = strings(&work["ISBN"]).find_map(|isbn| Isbn::parse(isbn).ok());
     data.issn = strings(&work["ISSN"]).find_map(|issn| Issn::parse(issn).ok());
-    data.authors = list(&work["author"]).filter_map(contributor).collect();
+    data.authors = authors(work);
     if data.item_type == ItemType::Thesis {
         data.institution = text(&work["institution"][0]["name"]);
         data.degree = text(&work["degree"]);
@@ -69,10 +69,51 @@ fn date(parts: &Value) -> Option<PartialDate> {
         .ok()
 }
 
+/// Quienes firman.
+///
+/// Casi la mitad de las revistas peruanas mandan la universidad de cada autor como si fuera
+/// un autor más. Se nota en que hay dos primeros: una persona y una institución.
+fn authors(work: &Value) -> Vec<Contributor> {
+    let is_person = |author: &Value| text(&author["family"]).is_some();
+    let has_first = |person: bool| {
+        list(&work["author"])
+            .any(|author| author["sequence"] == "first" && is_person(author) == person)
+    };
+    let has_workplaces = has_first(true) && has_first(false);
+    list(&work["author"])
+        .filter(|author| !has_workplaces || is_person(author) || is_team(author))
+        .filter_map(contributor)
+        .collect()
+}
+
+/// Un colectivo que sí firma, como «The POP Trial Investigators» o «Grupo Rímac».
+fn is_team(author: &Value) -> bool {
+    const TEAMS: &[&str] = &[
+        "collaborat",
+        "colaborac",
+        "consort",
+        "consorc",
+        "group",
+        "grupo",
+        "investigators",
+        "investigadores",
+        "team",
+        "equipo",
+        "network",
+        "committee",
+        "comité",
+        "colectivo",
+    ];
+    let name = text(&author["name"]).unwrap_or_default().to_lowercase();
+    let mentions = |start: &&str| name.split_whitespace().any(|word| word.starts_with(*start));
+    TEAMS.iter().any(mentions) && !name.contains("univers")
+}
+
 /// Una persona, con el apellido ya separado, o una institución. Hay entradas vacías.
 fn contributor(author: &Value) -> Option<Contributor> {
     let field = |name: &str| author[name].as_str().map(one_line);
-    let name = |part: &str| field(part).map(|name| calm_field(&name));
+    // A veces el apellido trae la coma que lo separaba del nombre.
+    let name = |part: &str| field(part).map(|name| calm_field(name.trim_end_matches([',', ' '])));
     if let Some(family) = name("family")
         && let Ok(person) = Contributor::person(name("given").as_deref(), &family)
     {
@@ -105,6 +146,56 @@ mod tests {
     use serde_json::json;
 
     use super::read;
+
+    /// Así llegan muchos artículos peruanos: cada autor, con su universidad como otro más.
+    #[test]
+    fn the_university_of_an_author_is_not_an_author() -> Result<(), Box<dyn Error>> {
+        let person = |given, family, sequence| json!({"given": given, "family": family, "sequence": sequence});
+        let named = |name, sequence| json!({"name": name, "sequence": sequence});
+        let ana = Contributor::person(Some("Ana"), "Paz Soto")?;
+        let luis = Contributor::person(Some("Luis"), "Rey")?;
+        let whole = Contributor::literal;
+        let una = "Universidad Nacional del Altiplano, Puno – Perú";
+        for (authors, expected) in [
+            (
+                vec![
+                    named(una, "first"),
+                    person("Ana", "Paz Soto", "first"),
+                    person("Luis", "Rey", "additional"),
+                    named(una, "additional"),
+                ],
+                vec![ana.clone(), luis.clone()],
+            ),
+            (
+                vec![
+                    named("Autoridad Nacional del Agua, Lima, Perú", "first"),
+                    person("Ana", "Paz Soto,", "first"),
+                ],
+                vec![ana.clone()],
+            ),
+            // Un colectivo que firma, aunque la revista lo mande igual.
+            (
+                vec![
+                    named("The POP Trial Investigators", "first"),
+                    person("Ana", "Paz Soto", "first"),
+                ],
+                vec![whole("The POP Trial Investigators")?, ana.clone()],
+            ),
+            // Con un solo primero, firman todos.
+            (
+                vec![
+                    person("Ana", "Paz Soto", "first"),
+                    named("Instituto Geofísico del Perú", "additional"),
+                ],
+                vec![ana.clone(), whole("Instituto Geofísico del Perú")?],
+            ),
+            (vec![named(una, "first")], vec![whole(una)?]),
+        ] {
+            let work = json!({"type": "journal-article", "author": authors});
+            assert_eq!(read(&work).authors, expected);
+        }
+        Ok(())
+    }
 
     #[test]
     fn a_journal_article() -> Result<(), Box<dyn Error>> {
