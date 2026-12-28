@@ -27,13 +27,14 @@ mod library;
 mod store;
 
 pub use domain::{
-    ArxivId, BlankName, Collection, CollectionId, Contributor, Doi, FileId, FileRecord, Handle,
-    InvalidDate, InvalidIdentifier, InvalidPath, InvalidSha256, Isbn, Issn, Item, ItemData, ItemId,
-    ItemSummary, ItemType, LibraryPath, NewFile, PartialDate, Proposal, ReviewStatus, Sha256,
-    Source, SyncStatus, Tag, TagId, canonical_key,
+    ArxivId, BlankName, Collection, CollectionId, Contributor, Doi, Field, FileId, FileRecord,
+    Handle, InvalidDate, InvalidIdentifier, InvalidPath, InvalidSha256, Isbn, Issn, Item, ItemData,
+    ItemId, ItemSummary, ItemType, LibraryPath, NewFile, PartialDate, Proposal, ReviewStatus,
+    Sha256, Source, SyncStatus, Tag, TagId, canonical_key,
 };
 pub use extract::{Extraction, Extractor, ExtractorError};
 pub use library::{Ingested, Library, LibraryError};
 pub use store::{
-    AddEntry, AddFile, ItemFilter, NewEntry, SearchHit, SnippetPart, Store, StoreError,
+    AddEntry, AddFile, Alternative, FieldReview, ItemFilter, Match, MatchReason, NewEntry, Review,
+    SearchHit, SnippetPart, Store, StoreError, UnsplitName,
 };

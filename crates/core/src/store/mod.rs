@@ -5,7 +5,9 @@ mod error;
 mod files;
 mod items;
 mod labels;
+mod matches;
 mod proposals;
+mod review;
 mod search;
 mod sql_types;
 
@@ -17,6 +19,8 @@ pub use entry::{AddEntry, NewEntry};
 pub use error::StoreError;
 pub use files::AddFile;
 pub use items::ItemFilter;
+pub use matches::{Match, MatchReason};
+pub use review::{Alternative, FieldReview, Review, UnsplitName};
 pub use search::{SearchHit, SnippetPart};
 
 /// En orden de aplicación. Una migración publicada ya no se edita: los cambios
@@ -24,6 +28,7 @@ pub use search::{SearchHit, SnippetPart};
 const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0001_init.sql"),
     include_str!("../../migrations/0002_proposals.sql"),
+    include_str!("../../migrations/0003_distinct_items.sql"),
 ];
 
 /// La biblioteca: items, archivos, colecciones, etiquetas y búsqueda.

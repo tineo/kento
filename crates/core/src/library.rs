@@ -11,7 +11,7 @@ use tempfile::NamedTempFile;
 use crate::{
     domain::{FileId, FileRecord, ItemId, LibraryPath, NewFile, Proposal, Sha256},
     extract::{Extraction, Extractor, ExtractorError},
-    store::{AddEntry, NewEntry, Store, StoreError},
+    store::{AddEntry, Match, NewEntry, Store, StoreError},
 };
 
 /// Carpeta de los PDF dentro de la biblioteca.
@@ -32,6 +32,8 @@ pub enum Ingested {
         file: FileId,
         /// Lo que no salió bien al extraer, para mostrarlo.
         warnings: Vec<String>,
+        /// Otros items que podrían ser la misma obra.
+        matches: Vec<Match>,
     },
     /// Ese mismo PDF ya estaba. No se tocó nada.
     Duplicate(FileRecord),
@@ -124,6 +126,7 @@ impl Library {
                 item,
                 file,
                 warnings,
+                matches: self.store.matches(item)?,
             },
             // Otro proceso lo añadió entretanto. Su copia y la nuestra son la misma.
             AddEntry::Duplicate(existing) => Ingested::Duplicate(existing),

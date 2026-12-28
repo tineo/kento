@@ -1,3 +1,5 @@
+use std::fmt;
+
 type Parts = (u16, Option<u8>, Option<u8>);
 
 /// Fecha de publicación con la precisión que se conozca: año, mes o día.
@@ -44,6 +46,17 @@ impl PartialDate {
 
     pub const fn day(self) -> Option<u8> {
         self.day
+    }
+}
+
+/// `2021-11-30`, `2021-11` o `2021`.
+impl fmt::Display for PartialDate {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:04}", self.year)?;
+        for part in [self.month, self.day].into_iter().flatten() {
+            write!(f, "-{part:02}")?;
+        }
+        Ok(())
     }
 }
 

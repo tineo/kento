@@ -7,6 +7,7 @@
 mod canonical_key;
 mod contributor;
 mod date;
+mod field;
 mod file;
 mod identifiers;
 mod item;
@@ -17,6 +18,7 @@ pub use canonical_key::canonical_key;
 pub(crate) use contributor::Role;
 pub use contributor::{BlankName, Contributor};
 pub use date::{InvalidDate, PartialDate};
+pub use field::Field;
 pub use file::{FileRecord, InvalidPath, InvalidSha256, LibraryPath, NewFile, Sha256, SyncStatus};
 pub use identifiers::{ArxivId, Doi, Handle, InvalidIdentifier, Isbn, Issn};
 pub use item::{Item, ItemData, ItemSummary, ItemType, ReviewStatus};
@@ -44,7 +46,18 @@ row_ids!(ItemId, FileId, CollectionId, TagId);
 macro_rules! text_enum {
     ($(#[$meta:meta])* $name:ident { $($variant:ident = $text:literal),+ $(,)? }) => {
         $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+        #[derive(
+            Debug,
+            Clone,
+            Copy,
+            PartialEq,
+            Eq,
+            PartialOrd,
+            Ord,
+            Hash,
+            serde::Serialize,
+            serde::Deserialize,
+        )]
         pub enum $name {
             $(#[serde(rename = $text)] $variant),+
         }

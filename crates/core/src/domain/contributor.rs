@@ -44,6 +44,25 @@ impl Contributor {
             name: non_blank(name)?,
         })
     }
+
+    /// Las formas de separar un nombre que llegó entero, para que alguien elija. No
+    /// corta tras una partícula («Luis | de la Cruz») ni antes de una inicial
+    /// («Jane Q. | Doe»).
+    pub fn possible_splits(&self) -> Vec<Self> {
+        let Self::Literal { name } = self else {
+            return Vec::new();
+        };
+        let words: Vec<&str> = name.split_whitespace().collect();
+        (1..words.len())
+            .filter(|&cut| {
+                !words[cut - 1].starts_with(char::is_lowercase) && !words[cut].ends_with('.')
+            })
+            .map(|cut| Self::Person {
+                given: Some(words[..cut].join(" ")),
+                family: words[cut..].join(" "),
+            })
+            .collect()
+    }
 }
 
 /// Un nombre en JSON, con las mismas claves que usa CSL.
@@ -122,6 +141,27 @@ mod tests {
 
         assert_eq!(Contributor::person(Some("Ana"), " "), Err(BlankName));
         assert_eq!(Contributor::literal(""), Err(BlankName));
+        Ok(())
+    }
+
+    #[test]
+    fn a_whole_name_can_be_split_in_several_ways() -> Result<(), BlankName> {
+        let splits = |name| -> Result<Vec<Contributor>, BlankName> {
+            Ok(Contributor::literal(name)?.possible_splits())
+        };
+        let person = |given, family| Contributor::person(Some(given), family);
+        assert_eq!(
+            splits("José Luis Quispe Mamani")?,
+            [
+                person("José", "Luis Quispe Mamani")?,
+                person("José Luis", "Quispe Mamani")?,
+                person("José Luis Quispe", "Mamani")?,
+            ]
+        );
+        assert_eq!(splits("Luis de la Cruz")?, [person("Luis", "de la Cruz")?]);
+        assert_eq!(splits("Jane Q. Doe")?, [person("Jane Q.", "Doe")?]);
+        assert_eq!(splits("OMS")?, []);
+        assert_eq!(person("Ana", "Paz Soto")?.possible_splits(), []);
         Ok(())
     }
 }

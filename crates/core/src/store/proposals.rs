@@ -1,4 +1,4 @@
-use rusqlite::{Transaction, params, types::Type};
+use rusqlite::{Connection, Transaction, params, types::Type};
 
 use super::{Store, StoreError};
 use crate::domain::{ItemId, Proposal};
@@ -6,10 +6,13 @@ use crate::domain::{ItemId, Proposal};
 impl Store {
     /// Lo que dijo cada fuente al dar de alta el item, la más fiable primero.
     pub fn proposals(&self, item: ItemId) -> Result<Vec<Proposal>, StoreError> {
-        let mut query = self
-            .conn
-            .prepare_cached("SELECT source, data FROM proposals WHERE item_id = ?1 ORDER BY id")?;
-        let rows = query.query_map([item], |row| {
+        Ok(load(&self.conn, item)?)
+    }
+}
+
+pub(super) fn load(conn: &Connection, item: ItemId) -> rusqlite::Result<Vec<Proposal>> {
+    conn.prepare_cached("SELECT source, data FROM proposals WHERE item_id = ?1 ORDER BY id")?
+        .query_map([item], |row| {
             let json: String = row.get(1)?;
             Ok(Proposal {
                 source: row.get(0)?,
@@ -17,9 +20,8 @@ impl Store {
                     rusqlite::Error::FromSqlConversionFailure(1, Type::Text, Box::new(error))
                 })?,
             })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
+        })?
+        .collect()
 }
 
 pub(super) fn insert(

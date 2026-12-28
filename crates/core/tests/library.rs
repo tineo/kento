@@ -9,7 +9,7 @@ use std::{
 
 use kento_core::{
     Contributor, Doi, Extraction, Extractor, ExtractorError, FileRecord, Ingested, ItemData,
-    ItemFilter, ItemType, Library, LibraryError, Proposal, ReviewStatus, Source,
+    ItemFilter, ItemType, Library, LibraryError, MatchReason, Proposal, ReviewStatus, Source,
 };
 use tempfile::TempDir;
 
@@ -124,11 +124,13 @@ fn a_new_pdf_becomes_a_draft_with_everything_known_about_it() -> TestResult {
         item,
         file,
         warnings,
+        matches,
     } = bench.library.ingest(&pdf, &extractor)?
     else {
         return Err("no se añadió".into());
     };
     assert_eq!(warnings, ["OpenAlex no respondió"]);
+    assert_eq!(matches, []);
     // El original podría cambiar mientras se lee; la copia, no.
     assert!(
         extractor
@@ -177,6 +179,30 @@ fn the_same_pdf_is_recognised_whatever_its_name() -> TestResult {
         "un duplicado no se vuelve a extraer"
     );
     assert_eq!(bench.stored()?.len(), 1);
+    Ok(())
+}
+
+/// Otra versión de la misma obra: el PDF es distinto, pero el DOI es el mismo.
+#[test]
+fn another_version_of_the_same_work_is_reported() -> TestResult {
+    let mut bench = Bench::new()?;
+    let extractor = Scripted {
+        extraction: thesis_seen_by_two_sources()?,
+        ..Scripted::default()
+    };
+    let first = bench.write("preprint.pdf", "%PDF-1.4 preprint")?;
+    let second = bench.write("publicado.pdf", "%PDF-1.4 publicado")?;
+    let Ingested::Added { item: original, .. } = bench.library.ingest(&first, &extractor)? else {
+        return Err("no se añadió".into());
+    };
+    let Ingested::Added { matches, .. } = bench.library.ingest(&second, &extractor)? else {
+        return Err("no se añadió".into());
+    };
+    let [found] = matches.as_slice() else {
+        return Err(format!("se esperaba una coincidencia: {matches:?}").into());
+    };
+    assert_eq!(found.item.id, original);
+    assert_eq!(found.reasons, [MatchReason::Doi, MatchReason::Title]);
     Ok(())
 }
 

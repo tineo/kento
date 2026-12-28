@@ -1,4 +1,4 @@
-use crate::domain::{BlankName, CollectionId, FileId, ItemId};
+use crate::domain::{BlankName, CollectionId, Field, FileId, ItemId, Source};
 
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -13,6 +13,16 @@ pub enum StoreError {
     CollectionExists(String),
     #[error("el item {item} todavía tiene archivos ({files})")]
     ItemHasFiles { item: ItemId, files: u32 },
+    #[error("el item {0} se está comparando consigo mismo")]
+    SameItem(ItemId),
+    #[error("el item {0} no puede quedar confirmado sin título")]
+    MissingTitle(ItemId),
+    #[error("{} no propuso «{}» para el item {item}", by.as_str(), field.as_str())]
+    NoProposal {
+        item: ItemId,
+        field: Field,
+        by: Source,
+    },
     #[error(transparent)]
     BlankName(#[from] BlankName),
     #[error("la base pertenece a una versión más nueva de Kento")]

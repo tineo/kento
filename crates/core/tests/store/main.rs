@@ -3,6 +3,8 @@
 mod files;
 mod items;
 mod labels;
+mod matches;
+mod review;
 mod schema;
 mod search;
 

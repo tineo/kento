@@ -22,19 +22,7 @@ impl Store {
     }
 
     pub fn item(&self, id: ItemId) -> Result<Option<Item>, StoreError> {
-        let conn = &self.conn;
-        let item = conn
-            .query_row("SELECT * FROM items WHERE id = ?1", [id], item_from_row)
-            .optional()?;
-        let Some(mut item) = item else {
-            return Ok(None);
-        };
-        item.data.authors = contributors(conn, id, Role::Author)?;
-        item.data.advisors = contributors(conn, id, Role::Advisor)?;
-        item.files = files::of_item(conn, id)?;
-        item.collections = labels::collections_of(conn, id)?;
-        item.tags = labels::tags_of(conn, id)?;
-        Ok(Some(item))
+        Ok(load(&self.conn, id)?)
     }
 
     /// Los más recientes primero.
@@ -62,7 +50,8 @@ impl Store {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Sustituye toda la metadata del item, autores y asesores incluidos.
+    /// Sustituye toda la metadata del item, autores y asesores incluidos. A uno
+    /// confirmado no se le puede quitar el título.
     pub fn update_item(&mut self, id: ItemId, data: &ItemData) -> Result<(), StoreError> {
         self.write(|tx| save(tx, id, data))
     }
@@ -88,6 +77,21 @@ impl Store {
     }
 }
 
+pub(super) fn load(conn: &Connection, id: ItemId) -> rusqlite::Result<Option<Item>> {
+    let item = conn
+        .query_row("SELECT * FROM items WHERE id = ?1", [id], item_from_row)
+        .optional()?;
+    let Some(mut item) = item else {
+        return Ok(None);
+    };
+    item.data.authors = contributors(conn, id, Role::Author)?;
+    item.data.advisors = contributors(conn, id, Role::Advisor)?;
+    item.files = files::of_item(conn, id)?;
+    item.collections = labels::collections_of(conn, id)?;
+    item.tags = labels::tags_of(conn, id)?;
+    Ok(Some(item))
+}
+
 pub(super) fn create(tx: &Transaction<'_>, data: &ItemData) -> Result<ItemId, StoreError> {
     tx.execute(
         "INSERT INTO items (item_type) VALUES (?1)",
@@ -111,8 +115,11 @@ pub(super) fn require(conn: &Connection, id: ItemId) -> Result<(), StoreError> {
     }
 }
 
-fn save(tx: &Transaction<'_>, id: ItemId, data: &ItemData) -> Result<(), StoreError> {
+pub(super) fn save(tx: &Transaction<'_>, id: ItemId, data: &ItemData) -> Result<(), StoreError> {
     let title = trimmed(&data.title);
+    if title.is_none() && is_confirmed(tx, id)? {
+        return Err(StoreError::MissingTitle(id));
+    }
     let updated = tx.execute(
         "UPDATE items
             SET item_type = :item_type, title = :title, abstract = :abstract,
@@ -158,6 +165,14 @@ fn save(tx: &Transaction<'_>, id: ItemId, data: &ItemData) -> Result<(), StoreEr
     insert_contributors(tx, id, Role::Author, &data.authors)?;
     insert_contributors(tx, id, Role::Advisor, &data.advisors)?;
     Ok(())
+}
+
+fn is_confirmed(conn: &Connection, id: ItemId) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM items WHERE id = ?1 AND review_status = ?2)",
+        params![id, ReviewStatus::Confirmed],
+        |row| row.get(0),
+    )
 }
 
 /// El texto sin espacios alrededor, o nada si está en blanco.

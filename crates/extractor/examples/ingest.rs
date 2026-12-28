@@ -1,5 +1,5 @@
-//! Añade PDF a una biblioteca y muestra el borrador de cada uno, con la fuente de
-//! cada dato:
+//! Añade PDF a una biblioteca y muestra el borrador de cada uno para revisarlo: de
+//! dónde salió cada dato, las alternativas, lo que falta y las posibles copias.
 //!
 //! ```sh
 //! cargo run -p kento-extractor --example ingest -- mi-biblioteca articulo.pdf tesis.pdf
@@ -8,11 +8,10 @@
 //! Con `KENTO_OFFLINE=1` no consulta a ningún servicio. `OPENALEX_API_KEY` y
 //! `KENTO_EMAIL` son opcionales.
 
-use std::{env, error::Error, path::PathBuf};
+use std::{env, error::Error, fmt::Display, path::PathBuf};
 
-use kento_core::{Ingested, ItemData, Library, Proposal};
+use kento_core::{Contributor, Ingested, Library, Review};
 use kento_extractor::{PdfExtractor, Poppler, Services, ServicesConfig};
-use serde_json::Value;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut paths = env::args_os().skip(1).map(PathBuf::from);
@@ -34,8 +33,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("\n{}", pdf.display());
         match library.ingest(&pdf, &extractor) {
             Ok(Ingested::Added { item, warnings, .. }) => {
-                let saved = library.store().item(item)?.ok_or("el item desapareció")?;
-                show(&saved.data, &library.store().proposals(item)?)?;
+                show(&library.store().review(item)?.ok_or("el item desapareció")?);
                 for warning in warnings {
                     println!("  aviso: {warning}");
                 }
@@ -56,31 +54,67 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// Una línea por dato, con la primera fuente que lo dio.
-fn show(draft: &ItemData, proposals: &[Proposal]) -> serde_json::Result<()> {
-    let proposals: Vec<(&str, Value)> = proposals
-        .iter()
-        .map(|proposal| {
-            Ok((
-                proposal.source.as_str(),
-                serde_json::to_value(&proposal.data)?,
-            ))
-        })
-        .collect::<serde_json::Result<_>>()?;
-    let draft = serde_json::to_value(draft)?;
-    for (field, value) in draft.as_object().into_iter().flatten() {
-        let is_missing = value.is_null() || value.as_array().is_some_and(Vec::is_empty);
-        if is_missing {
-            continue;
+fn show(review: &Review) {
+    for field in &review.fields {
+        let value = field.value.as_deref().unwrap_or("—");
+        println!(
+            "  {:<16} {}  [{}]",
+            field.field.as_str(),
+            shorten(value),
+            sources(&field.sources)
+        );
+        for other in &field.alternatives {
+            println!(
+                "  {:<16} o bien: {}  [{}]",
+                "",
+                shorten(&other.value),
+                sources(&other.sources)
+            );
         }
-        let source = proposals.iter().find(|(_, data)| data[field] == *value);
-        let value = match value {
-            Value::String(text) => text.replace('\n', " "),
-            other => other.to_string(),
-        };
-        let short: String = value.chars().take(110).collect();
-        let source = source.map_or("—", |(source, _)| source);
-        println!("  {field:<16} {short}  [{source}]");
     }
-    Ok(())
+    if !review.missing.is_empty() {
+        println!(
+            "  falta para citarla: {}",
+            list(review.missing.iter().map(|field| field.as_str()))
+        );
+    }
+    for name in review.unsplit_names.iter().take(5) {
+        let options = name.options.iter().map(|option| match option {
+            Contributor::Person {
+                given: Some(given),
+                family,
+                ..
+            } => format!("{given} | {family}"),
+            other => other.to_string(),
+        });
+        println!("  separar el nombre: {}", list(options));
+    }
+    for other in &review.matches {
+        let title = other.item.title.as_deref().unwrap_or("sin título");
+        let reasons = list(other.reasons.iter());
+        println!(
+            "  ¿la misma obra que el item {}? «{}» ({reasons})",
+            other.item.id,
+            shorten(title)
+        );
+    }
+}
+
+fn sources(sources: &[kento_core::Source]) -> String {
+    list(sources.iter().map(|source| source.as_str()))
+}
+
+fn list(values: impl Iterator<Item = impl Display>) -> String {
+    values
+        .map(|value| value.to_string())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn shorten(text: &str) -> String {
+    let text = text.replace('\n', " ");
+    match text.char_indices().nth(100) {
+        Some((end, _)) => format!("{}…", &text[..end]),
+        None => text,
+    }
 }
