@@ -8,8 +8,10 @@ Interfaz gráfica: `kento ui` abre la biblioteca en el navegador.
 - Corrige cualquier dato a mano, también desde la terminal: `kento edit 3 fecha 2021`.
 - Separa con un clic los nombres que llegan sin separar el apellido.
 - Añade PDF arrastrándolos, compara las posibles copias y respalda en Google Drive.
+- Si no encuentra el título, como en un PDF escaneado, muestra el nombre del archivo.
 
-Solo atiende a tu equipo, y sus pantallas no cargan nada de internet.
+Solo atiende a tu equipo, y sus pantallas no cargan nada de internet. Cómo se usa, paso a paso:
+[guía de uso](https://github.com/tineo/kento/blob/main/docs/guia.md).
 
 ### Instalar o actualizar
 

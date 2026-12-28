@@ -118,6 +118,8 @@ textarea { min-height: 6rem; line-height: 1.5; resize: vertical; }
 }
 .bar nav a:hover { color: var(--ink); }
 .bar nav a[aria-current] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.help { color: var(--ink-soft); text-decoration: none; }
+.help:hover { color: var(--ink); text-decoration: underline; }
 .count {
   display: inline-block;
   min-width: 1.4em;

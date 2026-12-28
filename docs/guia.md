@@ -1,0 +1,163 @@
+# Cómo usar Kento
+
+Antes de empezar, [instala Kento y Poppler](../README.md#instalar).
+
+- [Abrir la biblioteca](#abrir-la-biblioteca)
+- [Añadir PDF](#añadir-pdf)
+- [Revisar y confirmar](#revisar-y-confirmar)
+- [Buscar](#buscar)
+- [Resolver posibles copias](#resolver-posibles-copias)
+- [Respaldar en Google Drive](#respaldar-en-google-drive)
+- [Usarlo desde la terminal](#usarlo-desde-la-terminal)
+- [Dónde queda todo](#dónde-queda-todo)
+- [Si algo no va](#si-algo-no-va)
+
+## Abrir la biblioteca
+
+```sh
+kento ui
+```
+
+La biblioteca se abre en el navegador. Deja esa terminal abierta mientras la uses y, para
+terminar, pulsa Ctrl-C en ella.
+
+Si el navegador no se abre solo, copia la dirección que sale en la terminal. Vale una sola vez:
+si la necesitas de nuevo, vuelve a ejecutar `kento ui`.
+
+## Añadir PDF
+
+Pulsa **Añadir PDF** o arrástralos a la ventana, todos los que quieras a la vez. Con cada uno,
+Kento:
+
+1. guarda una copia en su carpeta, sin tocar el original;
+2. busca dentro el DOI, el identificador de arXiv, el ISBN, el resumen y los demás datos;
+3. si hay DOI o arXiv, pregunta por él a Crossref, OpenAlex y arXiv.
+
+Un archivo que ya tenías no se añade dos veces, aunque ahora se llame de otra forma.
+
+Las tesis no suelen estar en esos servicios. Sus datos salen de la portada y las primeras
+páginas (universidad, facultad, grado, asesor), así que conviene revisarlos con más cuidado.
+
+## Revisar y confirmar
+
+![Una obra: la lista a la izquierda, sus datos con la fuente de cada uno en el centro, y el PDF a la derecha](interfaz.webp)
+
+Todo llega **por confirmar**, con un punto naranja en la lista. Abre una obra y compara sus
+datos con el PDF, que está al lado:
+
+- **De dónde salió cada dato.** Lo dice el cuadro de color: Crossref, OpenAlex, arXiv, PDF o a
+  mano. Si las fuentes no coinciden, la otra versión sale debajo, con **Usar este**.
+- **Corregir** cambia un dato a mano y **Añadir** rellena uno vacío. *Falta para citarla* señala
+  los que hacen falta en una bibliografía.
+- **Separar los nombres.** «Ana Paz Soto» no dice dónde empieza el apellido, y al citar
+  importa. Kento propone las formas posibles, o puedes escribirlo tú: `Paz Soto, Ana`.
+- **Volver a preguntar** consulta otra vez los servicios, por si alguno no contestó. Lo que
+  cambiaste a mano se respeta.
+
+Cuando esté todo bien, pulsa **Confirmar**. Los botones *Por confirmar* y *Confirmadas*, sobre
+la lista, sirven para ver qué queda por revisar.
+
+## Buscar
+
+Escribe en el cuadro de arriba a la izquierda. Busca en los títulos, los autores, los resúmenes
+y el texto de los PDF, sin que importen las tildes ni las mayúsculas. Si escribes varias
+palabras, encuentra las obras que las tienen todas.
+
+La tecla `/` lleva al buscador, y las flechas recorren la lista.
+
+## Resolver posibles copias
+
+A veces tienes un preprint y su versión publicada, o dos versiones de la misma tesis. Kento no
+las junta por su cuenta: las reúne en **Posibles copias** para que decidas tú.
+
+![Dos versiones de un artículo, comparadas dato a dato](copias.webp)
+
+- **Unir en la primera** o **en la segunda** deja una sola obra, con los PDF de las dos. Conserva
+  los datos de la que elijas y solo rellena los que le falten con los de la otra. No se puede
+  deshacer.
+- **Son obras distintas** hace que no se vuelva a avisar de esa pareja.
+
+## Respaldar en Google Drive
+
+La primera vez necesitas un archivo de credenciales, que se crea gratis en Google Cloud:
+[cómo conseguirlo](google-drive.md). Luego, en **Google Drive**:
+
+1. pulsa **Elegir credenciales.json** y da permiso en la página de Google que se abre;
+2. pulsa **Respaldar ahora**.
+
+Solo sube lo que falte, así que repítelo cuando añadas o corrijas algo: no lo hace solo.
+
+Para recuperar la biblioteca en otro equipo, instala Kento allí y ejecuta:
+
+```sh
+kento login credenciales.json
+kento restore
+```
+
+## Usarlo desde la terminal
+
+Todo lo anterior se puede hacer sin el navegador. El número de cada obra sale en `kento list`.
+
+| Orden | Para qué |
+| --- | --- |
+| `kento add *.pdf` | Añadir PDF. Con `--offline`, sin preguntar a ningún servicio |
+| `kento list` | Ver todas las obras |
+| `kento search calidad agua` | Buscar |
+| `kento open 3` | Abrir su PDF |
+| `kento show 3` | Ver de dónde salió cada dato y qué falta |
+| `kento edit 3 fecha 2021` | Corregir un dato |
+| `kento edit 3 autores "Paz Soto, Ana; Rey, Luis"` | Corregir los autores, separados por `;` |
+| `kento use 3 titulo pdf` | Usar lo que dice otra fuente |
+| `kento confirm 3` | Dar por buenos sus datos (`reopen` lo deshace) |
+| `kento refresh 3` | Volver a preguntar a los servicios |
+| `kento duplicates` | Ver las posibles copias |
+| `kento merge 3 5` | Unir dos obras: se queda la primera |
+| `kento distinct 3 5` | Anotar que son distintas |
+| `kento backup` | Respaldar en Google Drive |
+
+`kento help` las muestra todas.
+
+## Dónde queda todo
+
+En la carpeta `Kento` de tu usuario: los PDF en `files` y lo demás en `kento.db`. Para tener la
+biblioteca en otro sitio, o más de una, indica la carpeta:
+
+```sh
+kento --library ~/Documentos/tesis ui
+```
+
+Para que sea siempre esa, pon la variable `KENTO_LIBRARY`.
+
+Para hacer una copia sin Google Drive, cierra Kento y copia la carpeta entera.
+
+## Si algo no va
+
+**«Falta pdftotext».** Es parte de Poppler: `sudo apt install poppler-utils` en Ubuntu y Debian,
+o `brew install poppler` en Mac.
+
+**«El PDF no tiene texto: puede que esté escaneado».** Kento lee texto, no imágenes. Puedes
+escribir los datos a mano, o pasarle antes un reconocimiento de texto, por ejemplo con
+[OCRmyPDF](https://ocrmypdf.readthedocs.io), y añadir el archivo resultante:
+
+```sh
+sudo apt install ocrmypdf tesseract-ocr-spa     # Ubuntu y Debian
+brew install ocrmypdf tesseract-lang            # Mac
+ocrmypdf -l spa tesis.pdf tesis-con-texto.pdf
+```
+
+**«El PDF está protegido con contraseña».** Quítasela y vuelve a añadirlo, o escribe los datos a
+mano.
+
+**«arXiv está saturado» o «no contestó».** La obra se añadió con lo que dice el PDF. Más tarde,
+ábrela y pulsa **Volver a preguntar**.
+
+**«OpenAlex pide una clave de API».** Es gratis: se saca en
+[su página](https://openalex.org/settings/api) y se pone en la variable `OPENALEX_API_KEY`. Si
+vas a añadir muchos PDF, pon también tu correo en `KENTO_EMAIL`: Crossref atiende mejor a quien
+se identifica.
+
+**«Kento está cerrado».** Se cerró la terminal donde estaba. Vuelve a ejecutar `kento ui`.
+
+**«La sesión de Google caducó».** En *Google Drive*, pulsa **Iniciar sesión otra vez**. Si te
+pasa cada semana, [publica la aplicación](google-drive.md#crear-las-credenciales) en Google
+Cloud.

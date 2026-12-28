@@ -40,28 +40,25 @@ Las mismas órdenes sirven para actualizar. Para desinstalar, borra `~/.local/bi
 kento ui
 ```
 
-Abre la biblioteca en el navegador. Arrastra ahí tus PDF, revisa sus datos con el PDF al lado
-y confirma los que estén bien. Solo atiende a tu equipo, y sus pantallas no cargan nada de
-internet. Para cerrarlo, pulsa Ctrl-C en la terminal.
+La biblioteca se abre en el navegador. Arrastra ahí tus PDF, revisa sus datos con el PDF al
+lado, corrige lo que haga falta y confirma la obra. Solo atiende a tu equipo, y sus pantallas
+no cargan nada de internet. Para cerrarla, pulsa Ctrl-C en la terminal.
 
-Todo se puede hacer también sin salir de la terminal:
+**[Guía de uso](docs/guia.md):** añadir, revisar, buscar, resolver copias, respaldar y qué hacer
+si algo no va.
+
+También funciona entera desde la terminal, sin navegador:
 
 ```sh
 kento add articulo.pdf tesis.pdf   # añade PDF y busca su metadata; también *.pdf
-kento list
 kento search redes neuronales      # también busca dentro de los PDF
 kento show 3                       # de dónde salió cada dato y qué falta
-kento use 3 fecha pdf              # prefiere lo que dice el PDF
 kento edit 3 fecha 2021            # corrige un dato a mano
 kento confirm 3                    # la metadata está bien
-kento duplicates                   # obras que podrían ser la misma
 kento help                         # todo lo demás
 ```
 
-Todo queda en `~/Kento`: una copia de cada PDF y la base de datos. Los originales no se
-tocan.
-
-Si algún servicio no contesta al añadir un PDF, `kento refresh 3` vuelve a preguntar.
+Todo queda en `~/Kento`: una copia de cada PDF y la base de datos. Los originales no se tocan.
 
 ## Respaldar en Google Drive
 
