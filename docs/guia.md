@@ -69,12 +69,17 @@ La tecla `/` lleva al buscador, y las flechas recorren la lista.
 
 ## Citar y exportar
 
-**Citar**, en una obra, enseña su referencia en BibTeX para copiarla. **Exportar**, debajo de la
-lista, guarda en un archivo las de todas las obras que se ven: para elegir cuáles, busca o
-filtra antes.
+**Citar**, en una obra, enseña cómo se la cita en **APA 7**, **APA 6** y **LaTeX**. Copia lo que
+necesites y pégalo donde escribes: en Word o en Google Docs, la referencia llega con sus cursivas y
+su sangría.
 
-- **BibTeX** (`kento.bib`) es para LaTeX. También lo importan Zotero y Mendeley, que sirven para
-  citar en Word.
+**Si escribes en Google Docs**, hay algo mejor: un [panel dentro del documento](google-docs.md) que
+pone la cita donde está el cursor y escribe la bibliografía solo.
+
+**Exportar**, debajo de la lista, guarda en un archivo las referencias de todas las obras que se
+ven: para elegir cuáles, busca o filtra antes.
+
+- **BibTeX** (`kento.bib`) es para LaTeX. También lo importan Zotero y Mendeley.
 - **CSL-JSON** (`kento.json`) es para Pandoc.
 
 Si a alguna obra le falta un dato para citarla, o tiene nombres sin separar del apellido, Kento

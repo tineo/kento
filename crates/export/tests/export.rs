@@ -303,7 +303,7 @@ fn apa_has_the_citation_and_the_reference_already_written() -> TestResult {
             "kind": "tesis",
             "draft": false,
             "order": "quispetineo c a\t2021\timplementaciondeunsistemawebenunaempresadelima",
-            "lead": "quispetineo", "initials": "C. A.",
+            "people": ["quispetineo"], "initials": "C. A.",
             "year": "2021",
             "names": ["Quispe Tineo"], "first": null,
             "link": "https://cybertesis.unmsm.edu.pe/handle/20.500.12672/17777",

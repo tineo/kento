@@ -785,7 +785,7 @@ dependencies = [
 
 [[package]]
 name = "kento"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64",
  "kento-core",
@@ -802,7 +802,7 @@ dependencies = [
 
 [[package]]
 name = "kento-core"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "percent-encoding",
@@ -817,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "kento-drive-sync"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "base64",
  "chrono",
@@ -834,7 +834,7 @@ dependencies = [
 
 [[package]]
 name = "kento-export"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "kento-core",
  "percent-encoding",
@@ -844,7 +844,7 @@ dependencies = [
 
 [[package]]
 name = "kento-extractor"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "kento-core",
  "lazy-regex",
@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "kento-web"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "axum",
  "base64",

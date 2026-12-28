@@ -298,27 +298,22 @@ function label_(works) {
   const names = ({ initials, level, work }) => initials + work.names[level];
 
   // Dos personas que se apellidan igual llevan delante las iniciales.
-  for (const same of groupBy_(labels.filter(({ work }) => work.lead), ({ work }) => work.lead)) {
+  for (const same of groupBy_(labels.filter(({ work }) => work.initials), ({ work }) => work.people[0])) {
     const differ = (a, b) => !a.startsWith(b) && !b.startsWith(a);
     if (same.some((a) => same.some((b) => differ(a.work.initials, b.work.initials)))) {
       same.forEach((label) => { label.initials = `${label.work.initials} `; });
     }
   }
-  // «Et al.» se alarga hasta que no valga para dos obras del mismo año.
-  const said = (label) => `${names(label)}, ${label.work.year}`;
-  const everyone = ({ work }) => work.names[work.names.length - 1];
-  for (let longer = true; longer;) {
-    longer = false;
-    for (const same of groupBy_(labels, said)) {
-      if (new Set(same.map(everyone)).size === 1) continue;
-      for (const label of same.filter(({ work, level }) => level + 1 < work.names.length)) {
-        label.level += 1;
-        longer = true;
-      }
+  // «Et al.» se alarga hasta nombrar a quien la distingue de las otras del mismo año.
+  const people = ({ initials, work }) => [initials + work.people[0], ...work.people.slice(1)];
+  for (const same of groupBy_(labels.filter(({ work }) => work.names.length > 1), ({ work }) => work.year)) {
+    for (const label of same) {
+      const shared = Math.max(...same.map((other) => shared_(people(label), people(other))));
+      label.level = Math.min(shared, label.work.names.length - 1);
     }
   }
   // Y si son de los mismos autores, las distingue una letra: 2020a, 2020b.
-  for (const same of groupBy_(labels, said)) {
+  for (const same of groupBy_(labels, (label) => `${names(label)}, ${label.work.year}`)) {
     if (same.length > 1) same.forEach((label, i) => { label.letter = String.fromCharCode(97 + i); });
   }
   return new Map(labels.map((label) => {
@@ -330,6 +325,12 @@ function label_(works) {
       year: work.year + (letter && !/\d$/.test(work.year) ? '-' : '') + letter,
     }];
   }));
+}
+
+/** Cuántos nombres seguidos comparten dos obras desde el primero. Ninguno, si son los mismos. */
+function shared_(a, b) {
+  const first = a.findIndex((name, i) => name !== b[i]);
+  return first < 0 && a.length === b.length ? 0 : first < 0 ? a.length : first;
 }
 
 function groupBy_(items, key) {

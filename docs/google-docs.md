@@ -1,0 +1,123 @@
+# Citar en Google Docs
+
+Kento tiene un panel que se abre dentro de tu documento. Pones el cursor, eliges la obra y la cita
+entra ahí, en APA 7 o APA 6. La bibliografía se hace con lo que hayas citado.
+
+![El panel de Kento, a la derecha de un documento de ejemplo con dos citas y su bibliografía](panel.webp)
+
+- [Poner el panel en un documento](#poner-el-panel-en-un-documento)
+- [Llevar tus obras al panel](#llevar-tus-obras-al-panel)
+- [Citar](#citar)
+- [La bibliografía](#la-bibliografía)
+- [Corregir algo](#corregir-algo)
+- [Lo que conviene saber](#lo-que-conviene-saber)
+- [Si algo no va](#si-algo-no-va)
+
+## Poner el panel en un documento
+
+Se hace una vez por documento, desde el ordenador:
+
+1. En Kento, abre **Google Docs** y pulsa **Copiar el código**.
+2. En tu documento, abre **Extensiones → Apps Script**. Se abre una pestaña con un pequeño editor.
+3. Borra lo que haya (pone `function myFunction`), pega el código y guárdalo con ⌘S o Ctrl+S.
+4. Vuelve al documento y **recarga la página**. A los pocos segundos aparece el menú **Kento**,
+   junto a *Ayuda*.
+5. Elige **Kento → Abrir el panel**. La primera vez, Google te pide permiso:
+   - Elige tu cuenta.
+   - Si avisa de que no ha verificado la aplicación, es porque el código está en tu propio
+     documento y no en su tienda. Pulsa **Configuración avanzada** y luego **Ir a…**.
+   - Acepta. El permiso es para ver y cambiar **solo ese documento**.
+   - Vuelve a elegir **Kento → Abrir el panel**.
+
+Si haces una copia del documento, el panel va incluido. Por eso puede venirte bien tener un
+documento vacío con el panel puesto, y copiarlo cada vez que empieces uno.
+
+## Llevar tus obras al panel
+
+1. En Kento, abre **Google Docs** y pulsa **Copiar mis obras**.
+2. Pégalas en el panel, con ⌘V o Ctrl+V.
+
+Quedan guardadas en el documento. Repítelo cuando añadas o corrijas alguna: en el panel, pulsa
+**Traer obras** y pégalas otra vez.
+
+Las que aún no confirmaste salen como *sin confirmar*. Conviene revisarlas antes de citarlas.
+
+## Citar
+
+1. Haz clic en el documento, donde quieras la cita.
+2. Busca la obra en el panel, por título, autor o año.
+3. Si hace falta, escribe la página: `45`, `45-47` o algo como `párr. 3`.
+4. Elige cómo:
+   - **(Quispe Tineo, 2021)**, al final de la frase;
+   - **Quispe Tineo (2021)**, dentro de la frase.
+
+También se puede sin ratón: escribe lo que buscas, Intro, la página si hace falta, e Intro.
+
+Para citar varias obras en el mismo paréntesis, ponlas una detrás de otra: salen juntas, como
+«(Paz, 2019; Quispe Tineo, 2021)».
+
+## La bibliografía
+
+Pulsa **Actualizar bibliografía** cuando quieras verla y, siempre, al terminar. El panel recorre el
+documento y:
+
+- escribe las referencias de lo que está citado, en orden, y quita las que ya no lo están;
+- repasa las citas: distingue con letras las del mismo autor y año (2020a, 2020b), alarga un «et al.»
+  que valdría para dos obras y, en APA 6, nombra a todos los autores la primera vez.
+
+**Dónde va.** Debajo del título que ya tengas para ella, como *Referencias*, *Bibliografía* o *VI.
+Referencias bibliográficas*. Si no hay ninguno, al final del documento. Si la cortas y la pegas en
+otro sitio, allí se queda.
+
+**Cómo se ve.** Como el texto de tu documento, con sangría francesa. Puedes cambiarle la letra o el
+interlineado: las referencias nuevas salen igual que las que ya hay.
+
+**De una edición a otra.** Al pulsar **APA 6** o **APA 7** se cambia todo el documento.
+
+## Corregir algo
+
+**Un dato de una obra**, como un apellido o el año: corrígelo en Kento, copia otra vez tus obras,
+pégalas en el panel y pulsa **Actualizar bibliografía**. Cambia en todas partes.
+
+**El título en mayúsculas.** Kento lo escribe como lo tengas en la biblioteca. APA lo pide como en
+una frase normal, así que conviene corregirlo allí.
+
+**Una cita o una referencia concretas**, por ejemplo para escribir «(véase Paz, 2020)»: cámbiala en
+el documento. Kento lo nota y ya no la toca, aunque la obra sigue contando como citada. Para que
+vuelva a llevarla Kento, bórrala y cita de nuevo.
+
+**Quitar una cita:** bórrala y pulsa **Actualizar bibliografía**.
+
+## Lo que conviene saber
+
+- Cada cita enlaza con su obra: su DOI, su repositorio o, si no tiene, una búsqueda en Google
+  Académico. No se nota al leer. Kento reconoce sus citas por ese enlace, así que no lo quites.
+- En un documento caben unas 1700 obras. Si tienes más, usa **Copiar solo las confirmadas**.
+- Funciona en el navegador del ordenador. En el móvil, Google no muestra estos paneles, aunque las
+  citas ya puestas se ven bien.
+- Encuentra las citas del texto, las tablas y las notas al pie, pero no las de los encabezados ni
+  los pies de página.
+- Quien pueda editar el documento también puede usar el panel, con las obras que hayas traído. Tus
+  PDF no salen de tu equipo: al panel solo van los datos para citar.
+- Si algo no queda como querías, en **Archivo → Historial de versiones** puedes volver atrás.
+- Para **Word**, en una obra pulsa **Citar** en Kento, y copia la cita o la referencia con su formato.
+
+## Si algo no va
+
+**No aparece el menú Kento.** Recarga la página y espera unos segundos. Si sigue sin salir, abre
+**Extensiones → Apps Script** en ese mismo documento y comprueba que el código está pegado entero
+y guardado.
+
+**«Google no lo hizo».** Suele pasar con varias cuentas de Google abiertas en el mismo navegador: el
+panel se confunde de cuenta. Abre el documento en una ventana privada y entra solo con la suya.
+
+**Google no deja dar permiso.** En una cuenta de la universidad puede que el administrador no permita
+Apps Script. Prueba con una cuenta personal.
+
+**«Eso no son tus obras».** Lo que se pegó no es lo que copia Kento. Pulsa otra vez **Copiar mis
+obras** y pega sin copiar nada en medio.
+
+**La bibliografía salió donde no era.** Córtala entera, pégala en su sitio y sigue: se queda allí.
+
+**Tarda.** En un documento muy largo, actualizar puede llevar varios segundos. Citar es más rápido,
+porque solo toca ese párrafo.

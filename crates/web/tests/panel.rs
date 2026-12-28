@@ -455,6 +455,36 @@ fn the_bibliography_looks_like_the_text_and_not_like_its_title() -> TestResult {
     Ok(())
 }
 
+/// Hay quien la numera: las nuevas entran en la misma lista.
+#[test]
+fn the_bibliography_can_be_a_list() -> TestResult {
+    let works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Luis Zea", 2021, "Zinc")?,
+        book("Eva Rey", 2000, "Oro")?,
+    ];
+    let docs = Docs::open(&["Uno ①, dos ② y tres ③."], &works)?;
+    docs.cite_all(&[("①", "Agua")])?;
+    docs.update("apa7")?;
+    docs.act(
+        "const { children } = Docs.tabs[0].body;
+        const item = new ListItem('');
+        Object.assign(item, { letters: children[2].letters, parent: children[2].parent });
+        children[2] = item;",
+    )?;
+    docs.cite_all(&[("②", "Zinc")])?;
+    docs.update("apa7")?;
+    docs.cite_all(&[("③", "Oro")])?;
+    docs.update("apa7")?;
+    let expected = [
+        "- Paz, A. (2020). *Agua*.",
+        "- Rey, E. (2000). *Oro*.",
+        "- Zea, L. (2021). *Zinc*.",
+    ];
+    assert_eq!(docs.text()?[2..], expected);
+    Ok(())
+}
+
 /// Si alguien corta la bibliografía y la pega en otro sitio, allí se queda.
 #[test]
 fn the_bibliography_can_be_moved() -> TestResult {
@@ -508,6 +538,14 @@ fn works_that_could_be_confused_are_told_apart() -> TestResult {
                 book("Ana Paz; Eva Sol; X Dos; X Tres", 2020, "Agua")?,
             ],
             vec!["(Paz, Zea, et al., 2020)", "(Paz, Sol, et al., 2020)"],
+        ),
+        // Comparten a los dos primeros: hay que llegar al tercero, aunque la otra vaya entera.
+        (
+            vec![
+                three("Eva Rey", "Zinc")?,
+                three("Eva Sol; X Uno; X Dos", "Agua")?,
+            ],
+            vec!["(Paz, Zea y Rey, 2020)", "(Paz, Zea, Sol, et al., 2020)"],
         ),
         (
             vec![three("Eva Rey", "Zinc")?, three("Eva Rey", "Agua")?],

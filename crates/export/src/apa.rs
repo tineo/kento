@@ -67,14 +67,11 @@ pub(crate) fn document(references: &[Reference]) -> String {
 fn work(item: &Item) -> Value {
     let data = &item.data;
     let people: Vec<_> = data.authors.iter().map(cited).collect();
-    // Para distinguir a dos personas que se apelliden igual.
-    let (lead, initials) = match people.first().map(Cow::as_ref) {
+    let initials = match people.first().map(Cow::as_ref) {
         Some(Contributor::Person {
-            given: Some(given),
-            family,
-            ..
-        }) => (letters(family), initials(given)),
-        _ => Default::default(),
+            given: Some(given), ..
+        }) => initials(given),
+        _ => String::new(),
     };
     let surnames: Vec<&str> = people.iter().map(|person| surname(person)).collect();
     // Los PDF que tiene, y no su número: el mismo PDF es la misma obra en cualquier biblioteca.
@@ -88,9 +85,10 @@ fn work(item: &Item) -> Value {
         "title": title(data),
         "kind": data.item_type.label(),
         "draft": item.review_status == ReviewStatus::Draft,
-        "lead": lead,
-        "initials": initials,
         "year": year(data),
+        // Para distinguirla de otras: los primeros apellidos y las iniciales del primer autor.
+        "people": surnames.iter().take(MOST_NAMED + 1).map(|name| letters(name)).collect::<Vec<_>>(),
+        "initials": initials,
         "names": if surnames.is_empty() { vec![untitled_author(data)] } else { named(&surnames) },
         // La sexta edición nombra a todos la primera vez, si no pasan de cinco.
         "first": (3..=5).contains(&surnames.len()).then(|| all(&surnames)),

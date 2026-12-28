@@ -42,9 +42,9 @@ kento ui
 ```
 
 La biblioteca se abre en el navegador. Arrastra ahí tus PDF, revisa sus datos con el PDF al
-lado, corrige lo que haga falta y confirma la obra. Después, cítala o exporta las referencias
-para LaTeX, Zotero o Mendeley. Solo atiende a tu equipo, y sus pantallas no cargan nada de
-internet. Para cerrarla, pulsa Ctrl-C en la terminal.
+lado, corrige lo que haga falta y confirma la obra. Después, cítala en APA o exporta las
+referencias para LaTeX, Zotero o Mendeley. Solo atiende a tu equipo, y sus pantallas no cargan
+nada de internet. Para cerrarla, pulsa Ctrl-C en la terminal.
 
 **[Guía de uso](docs/guia.md):** añadir, revisar, buscar, citar, resolver copias, respaldar y qué
 hacer si algo no va.
@@ -62,6 +62,14 @@ kento help                         # todo lo demás
 ```
 
 Todo queda en `~/Kento`: una copia de cada PDF y la base de datos. Los originales no se tocan.
+
+## Citar en Google Docs
+
+Un panel dentro de tu documento pone la cita donde está el cursor, en APA 7 o APA 6, y escribe la
+bibliografía con lo que hayas citado. No hacen falta credenciales: se copia un código de Kento y se
+pega una vez en el documento. [Cómo se usa](docs/google-docs.md).
+
+![El panel de Kento, a la derecha de un documento de ejemplo con dos citas y su bibliografía](docs/panel.webp)
 
 ## Respaldar en Google Drive
 

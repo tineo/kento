@@ -1,5 +1,38 @@
 # Cambios
 
+## 0.4.0
+
+Cita en Google Docs, en APA 7 y APA 6.
+
+- **Un panel dentro de tu documento.** Pones el cursor, eliges la obra y la cita entra ahí. La
+  bibliografía se escribe con lo citado, en orden y con su formato, bajo el título que ya tengas
+  para ella. No necesita credenciales: en Kento, abre **Google Docs** y sigue los pasos.
+  [Cómo se usa](https://github.com/tineo/kento/blob/main/docs/google-docs.md).
+- **Respeta lo que escribes.** Solo cambia sus propias citas y referencias, y ninguna que hayas
+  corregido a mano. Lo que corrijas en Kento llega al documento al actualizar.
+- **Citar** enseña ahora la cita y la referencia en APA 7 y APA 6, además de LaTeX. Al pegarlas en
+  Word o Google Docs llegan con sus cursivas y su sangría.
+
+El panel se ha probado con un Google Docs simulado, no con uno de verdad. Pruébalo antes en una
+copia de tu documento.
+
+### Instalar o actualizar
+
+En Linux (x86_64 y ARM) y en Mac con Apple Silicon (M1 o posterior):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
+```
+
+En un Mac con Intel se compila en un par de minutos con [Rust](https://rustup.rs):
+
+```sh
+cargo install --locked --git https://github.com/tineo/kento kento
+```
+
+Necesita Poppler: `sudo apt install poppler-utils` en Ubuntu y Debian, o `brew install poppler`
+en Mac.
+
 ## 0.3.1
 
 Lee mejor las tesis, con lo aprendido de las primeras de verdad.
