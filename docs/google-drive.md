@@ -31,8 +31,9 @@ kento restore
 
 O desde la interfaz, en *Google Drive*.
 
-`login` abre el navegador para que des permiso. Solo hace falta la primera vez. `restore`
-sirve para rehacer la biblioteca en otro equipo, o para bajar los PDF que falten en este.
+`login` abre el navegador para que des permiso. Solo hace falta la primera vez, o si Google
+cierra la sesión. `restore` sirve para rehacer la biblioteca en otro equipo, o para bajar los
+PDF que falten en este.
 
 ## Qué hace, y qué no
 

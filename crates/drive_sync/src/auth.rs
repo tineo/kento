@@ -282,6 +282,11 @@ impl Session {
         }
     }
 
+    /// Las credenciales con que se inició, para volver a iniciarla cuando caduque.
+    pub fn app(&self) -> &GoogleApp {
+        &self.app
+    }
+
     /// Guarda la sesión en un archivo que solo puede leer este usuario.
     pub fn save(&self, path: &Path) -> Result<(), DriveError> {
         let failed = |source| DriveError::File {

@@ -301,13 +301,7 @@ fn services_that_fail_only_leave_a_warning() -> TestResult {
     let found = extractor
         .extract(&bench.write(&pdf)?)
         .map_err(|error| error.to_string())?;
-    check(
-        &found,
-        &[
-            "Crossref no se pudo conectar",
-            "OpenAlex no se pudo conectar",
-        ],
-    );
+    check(&found, &["Crossref no contestó", "OpenAlex no contestó"]);
     Ok(())
 }
 

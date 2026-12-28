@@ -50,7 +50,10 @@ pub(crate) fn router(app: Arc<App>) -> Router {
         .route("/api/works/{id}/distinct/{other}", post(distinct))
         .route("/api/duplicates", get(duplicates))
         .route("/api/drive", get(drive::status))
-        .route("/api/drive/login", post(drive::login))
+        .route(
+            "/api/drive/login",
+            post(drive::login).delete(drive::cancel_login),
+        )
         .route("/api/drive/backup", post(drive::backup))
         .route("/api/drive/download", post(drive::download))
         .layer(middleware::from_fn_with_state(

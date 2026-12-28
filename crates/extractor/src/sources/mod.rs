@@ -64,7 +64,7 @@ impl Default for ServicesConfig {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SourceError {
-    #[error("no se pudo conectar")]
+    #[error("no contestó")]
     Unreachable(#[source] reqwest::Error),
     #[error("pide una clave de API")]
     KeyNeeded,

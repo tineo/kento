@@ -1,5 +1,9 @@
 //! La interfaz a través de su API, con un servidor de verdad.
 
+#[allow(dead_code)]
+#[path = "../../drive_sync/tests/drive/google.rs"]
+mod google;
+
 use std::{
     error::Error,
     fs,
@@ -9,14 +13,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+use google::Google;
 use kento_core::{
-    Contributor, Doi, Extraction, Extractor, ExtractorError, ItemData, ItemId, ItemType, Library,
-    Proposal, Source,
+    Contributor, Doi, Extraction, Extractor, ExtractorError, ItemData, ItemType, Library, Proposal,
+    Source,
 };
 use kento_drive_sync::DriveConfig;
 use kento_web::{Options, Server};
 use reqwest::{
-    Method, StatusCode,
+    Method, StatusCode, Url,
     blocking::{Client, RequestBuilder},
     header::{HOST, LOCATION, ORIGIN, RANGE, SET_COOKIE},
     redirect::Policy,
@@ -78,6 +83,10 @@ struct Bench {
 
 impl Bench {
     fn start() -> TestResult<Self> {
+        Self::with(DriveConfig::default())
+    }
+
+    fn with(drive: DriveConfig) -> TestResult<Self> {
         let folder = tempfile::tempdir()?;
         let server = Server::bind(
             &folder.path().join("Kento"),
@@ -85,7 +94,7 @@ impl Bench {
                 port: 0,
                 extractor: Arc::new(ByContent),
                 session_file: folder.path().join("sesion.json"),
-                drive: DriveConfig::default(),
+                drive,
             },
         )?;
         let entry = server.url().to_owned();
@@ -161,6 +170,30 @@ impl Bench {
             .request(Method::POST, "/api/works")
             .query(&[("name", name)]);
         self.ok(request.body(format!("%PDF-1.4 {title}")))
+    }
+
+    /// Pide iniciar sesión en Google y devuelve la página donde se da permiso.
+    fn sign_in(&self, credentials: &str) -> TestResult<String> {
+        let request = self.request(Method::POST, "/api/drive/login");
+        let answer = self.ok(request.body(credentials.to_owned()))?;
+        Ok(answer["url"].as_str().ok_or("sin dirección")?.to_owned())
+    }
+
+    fn activity(&self) -> TestResult<Value> {
+        Ok(self.get("/api/drive")?["activity"].clone())
+    }
+
+    /// Cómo acaba lo que Drive tiene en marcha.
+    fn outcome(&self) -> TestResult<Value> {
+        let start = Instant::now();
+        loop {
+            let activity = self.activity()?;
+            let busy = activity["state"] == "working" || activity["state"] == "waiting";
+            if !busy || start.elapsed() > Duration::from_secs(5) {
+                return Ok(activity);
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 
     fn library(&self) -> TestResult<Library> {
@@ -478,38 +511,100 @@ fn a_slow_pdf_does_not_block_the_rest() -> TestResult {
     })
 }
 
-/// Mientras alguien da permiso en el navegador no se puede empezar otra cosa.
+/// Haciendo de navegador: alguien da permiso en esa página de Google.
+fn allow(bench: &Bench, google: &Google, url: &str) -> TestResult {
+    let url = Url::parse(url)?;
+    let param = |name: &str| -> TestResult<String> {
+        let mut pairs = url.query_pairs();
+        let value = pairs.find_map(|(key, value)| (key == name).then(|| value.into_owned()));
+        Ok(value.ok_or_else(|| format!("falta {name}"))?)
+    };
+    let redirect = param("redirect_uri")?;
+    google.world().sign_in = Some((param("code_challenge")?, redirect.clone()));
+    let back = format!("{redirect}/?state={}&code=codigo", param("state")?);
+    assert!(bench.client.get(back).send()?.status().is_success());
+    Ok(())
+}
+
+fn credentials(url: &str) -> String {
+    let app = json!({"installed": {
+        "client_id": "app",
+        "client_secret": "secreto",
+        "auth_uri": format!("{url}/auth"),
+        "token_uri": format!("{url}/token"),
+    }});
+    app.to_string()
+}
+
+/// La sesión caduca, y hay quien cierra la pestaña antes de tiempo: siempre se puede volver a
+/// entrar.
+#[test]
+fn one_can_always_sign_in_again() -> TestResult {
+    let google = Google::start()?;
+    let bench = Bench::with(google.config())?.enter()?;
+    bench.add("a.pdf", "Relaves")?;
+    let nothing = bench.refused(bench.request(Method::POST, "/api/drive/login"))?;
+    let expected = "falta iniciar sesión en Google";
+    assert_eq!((nothing.0, nothing.1.as_str()), (401, expected));
+
+    let abandoned = bench.sign_in(&credentials(&google.url))?;
+    let url = bench.sign_in(&credentials(&google.url))?;
+    allow(&bench, &google, &abandoned)?;
+    thread::sleep(Duration::from_millis(200));
+    let waiting = json!({"state": "waiting", "url": url});
+    assert_eq!(
+        bench.activity()?,
+        waiting,
+        "el intento abandonado no cuenta"
+    );
+    assert_eq!(bench.get("/api/drive")?["signed_in"], false);
+    allow(&bench, &google, &url)?;
+    let done = |message: &str| json!({"state": "done", "message": message});
+    assert_eq!(bench.outcome()?, done("Sesión iniciada"));
+    assert_eq!(bench.get("/api/drive")?["signed_in"], true);
+    bench.post("/api/drive/backup")?;
+    assert_eq!(bench.outcome()?, done("1 PDF subido, metadata al día"));
+
+    google.world().revoked = true;
+    bench.post("/api/drive/backup")?;
+    let message = "la sesión de Google caducó o se revocó: hay que volver a iniciarla";
+    assert_eq!(
+        bench.outcome()?,
+        json!({"state": "failed", "message": message})
+    );
+    google.world().revoked = false;
+    // Con las mismas credenciales: no hay que volver a elegir el archivo.
+    allow(&bench, &google, &bench.sign_in("")?)?;
+    assert_eq!(bench.outcome()?, done("Sesión iniciada"));
+    bench.post("/api/drive/backup")?;
+    let unchanged = "Ningún PDF nuevo que subir, metadata sin cambios";
+    assert_eq!(bench.outcome()?, done(unchanged));
+    Ok(())
+}
+
+/// Mientras se espera el permiso no se puede empezar otra cosa, salvo que se cancele.
 #[test]
 fn drive_does_one_thing_at_a_time() -> TestResult {
     let bench = Bench::start()?.enter()?;
-    let app = json!({"installed": {
-        "client_id": "app", "client_secret": "x",
-        "auth_uri": "https://ejemplo.pe/auth", "token_uri": "https://ejemplo.pe/token",
-    }});
-    let login = || {
-        bench
-            .request(Method::POST, "/api/drive/login")
-            .body(app.to_string())
-    };
-    let url = bench.ok(login())?["url"]
-        .as_str()
-        .unwrap_or_default()
-        .to_owned();
-    assert!(
-        url.starts_with("https://ejemplo.pe/auth?client_id=app"),
-        "{url}"
-    );
-    assert_eq!(
-        bench.get("/api/drive")?["activity"],
-        json!({"state": "waiting"})
-    );
-    for other in [login(), bench.request(Method::POST, "/api/drive/backup")] {
-        let (status, message) = bench.refused(other)?;
-        assert_eq!(
-            (status, message.as_str()),
-            (409, "ya hay algo en marcha con Google Drive")
-        );
+    let url = bench.sign_in(&credentials("https://ejemplo.pe"))?;
+    let start = "https://ejemplo.pe/auth?client_id=app";
+    assert!(url.starts_with(start), "{url}");
+    for other in ["/api/drive/backup", "/api/drive/download"] {
+        let (status, message) = bench.refused(bench.request(Method::POST, other))?;
+        let expected = (409, "ya hay algo en marcha con Google Drive");
+        assert_eq!((status, message.as_str()), expected);
     }
+    bench.ok(bench.request(Method::DELETE, "/api/drive/login"))?;
+    assert_eq!(bench.activity()?, json!({"state": "idle"}));
+    bench.post("/api/drive/backup")?;
+    let message = "falta iniciar sesión en Google";
+    assert_eq!(
+        bench.outcome()?,
+        json!({"state": "failed", "message": message})
+    );
+    // Cancelar no borra cómo acabó lo último.
+    bench.ok(bench.request(Method::DELETE, "/api/drive/login"))?;
+    assert_eq!(bench.activity()?["state"], "failed");
     Ok(())
 }
 
@@ -528,18 +623,5 @@ fn without_a_session_drive_says_what_is_missing() -> TestResult {
     let (code, message) = bench.refused(wrong)?;
     assert_eq!(code, 422);
     assert!(message.contains("aplicación de escritorio"), "{message}");
-
-    bench.post("/api/drive/backup")?;
-    let start = Instant::now();
-    let activity = loop {
-        let activity = bench.get("/api/drive")?["activity"].clone();
-        if activity["state"] != "working" || start.elapsed() > Duration::from_secs(5) {
-            break activity;
-        }
-        thread::sleep(Duration::from_millis(20));
-    };
-    let expected = json!({"state": "failed", "message": "falta iniciar sesión en Google"});
-    assert_eq!(activity, expected);
-    assert!(bench.library()?.store().item(ItemId(1))?.is_some());
     Ok(())
 }

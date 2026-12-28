@@ -26,13 +26,15 @@ pub(crate) struct Connection {
 }
 
 /// Qué se está haciendo, o cómo acabó lo último.
-#[derive(Clone, Default, Serialize)]
+#[derive(Clone, Default, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
 pub(crate) enum Activity {
     #[default]
     Idle,
-    /// A la espera de que alguien dé permiso.
-    Waiting,
+    /// A la espera de que alguien dé permiso en esa página de Google.
+    Waiting {
+        url: String,
+    },
     Working {
         name: String,
         number: usize,
@@ -47,15 +49,32 @@ pub(crate) enum Activity {
     },
 }
 
+impl From<Result<String, Refusal>> for Activity {
+    fn from(result: Result<String, Refusal>) -> Self {
+        match result {
+            Ok(message) => Self::Done { message },
+            Err(refusal) => Self::Failed {
+                message: refusal.into_message(),
+            },
+        }
+    }
+}
+
 impl Connection {
     fn activity(&self) -> MutexGuard<'_, Activity> {
         self.activity.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Empieza algo si no hay nada en marcha.
+    /// Empieza algo si no hay nada en marcha. Iniciar sesión otra vez sustituye al intento
+    /// que quedó a medias: quizá se cerró la pestaña, o las credenciales no eran esas.
     fn start(&self, activity: Activity) -> Result<(), Refusal> {
         let mut current = self.activity();
-        if matches!(*current, Activity::Waiting | Activity::Working { .. }) {
+        let busy = match &*current {
+            Activity::Waiting { .. } => !matches!(activity, Activity::Waiting { .. }),
+            Activity::Working { .. } => true,
+            Activity::Idle | Activity::Done { .. } | Activity::Failed { .. } => false,
+        };
+        if busy {
             let message = "ya hay algo en marcha con Google Drive";
             return Err(Refusal::new(StatusCode::CONFLICT, message));
         }
@@ -63,22 +82,13 @@ impl Connection {
         Ok(())
     }
 
-    fn finish(&self, result: Result<String, Refusal>) {
-        *self.activity() = match result {
-            Ok(message) => Activity::Done { message },
-            Err(refusal) => Activity::Failed {
-                message: refusal.into_message(),
-            },
-        };
+    fn session(&self) -> Result<Session, Refusal> {
+        let missing = || Refusal::new(StatusCode::UNAUTHORIZED, "falta iniciar sesión en Google");
+        Session::load(&self.session_file)?.ok_or_else(missing)
     }
 
     fn connect(&self) -> Result<Drive, Refusal> {
-        let session = Session::load(&self.session_file)?;
-        let missing = || Refusal::new(StatusCode::UNAUTHORIZED, "falta iniciar sesión en Google");
-        Ok(Drive::connect(
-            session.ok_or_else(missing)?,
-            self.config.clone(),
-        )?)
+        Ok(Drive::connect(self.session()?, self.config.clone())?)
     }
 }
 
@@ -99,25 +109,43 @@ pub(crate) async fn status(State(app): State<Arc<App>>) -> Result<Json<Value>, R
     .await
 }
 
-/// Empieza a iniciar sesión con las credenciales que llegan. Devuelve la página de Google
-/// donde hay que dar permiso.
+/// Empieza a iniciar sesión con las credenciales que llegan o, si no llega nada, con las de
+/// la última vez. Devuelve la página de Google donde hay que dar permiso.
 pub(crate) async fn login(
     State(app): State<Arc<App>>,
     body: Bytes,
 ) -> Result<Json<Value>, Refusal> {
-    let google = GoogleApp::from_json(api::as_text(&body)?);
-    let google = google
-        .map_err(|error| Refusal::new(StatusCode::UNPROCESSABLE_ENTITY, error.to_string()))?;
+    let unusable =
+        |error: DriveError| Refusal::new(StatusCode::UNPROCESSABLE_ENTITY, error.to_string());
+    let google = match api::as_text(&body)? {
+        "" => app.drive.session()?.app().clone(),
+        json => GoogleApp::from_json(json).map_err(unusable)?,
+    };
     let sign_in = google.sign_in()?;
-    app.drive.start(Activity::Waiting)?;
     let url = sign_in.url().to_owned();
+    let waiting = Activity::Waiting { url: url.clone() };
+    app.drive.start(waiting.clone())?;
     thread::spawn(move || {
         let session = sign_in.wait(PATIENCE);
+        let mut current = app.drive.activity();
+        // Mientras tanto se pudo cancelar, o empezar otro intento: este ya no cuenta.
+        if *current != waiting {
+            return;
+        }
         let saved = session.and_then(|session| session.save(&app.drive.session_file));
         let signed_in = saved.map(|()| "Sesión iniciada".to_owned());
-        app.drive.finish(signed_in.map_err(Into::into));
+        *current = signed_in.map_err(Refusal::from).into();
     });
     Ok(Json(json!({ "url": url })))
+}
+
+/// Deja de esperar a que alguien dé permiso.
+pub(crate) async fn cancel_login(State(app): State<Arc<App>>) -> StatusCode {
+    let mut current = app.drive.activity();
+    if matches!(*current, Activity::Waiting { .. }) {
+        *current = Activity::Idle;
+    }
+    StatusCode::NO_CONTENT
 }
 
 pub(crate) async fn backup(State(app): State<Arc<App>>) -> Result<StatusCode, Refusal> {
@@ -189,7 +217,7 @@ fn work(
                 }
             }
         })();
-        app.drive.finish(result);
+        *app.drive.activity() = result.into();
     });
     Ok(StatusCode::ACCEPTED)
 }

@@ -9,7 +9,7 @@ Interfaz gráfica: `kento ui` abre la biblioteca en el navegador.
 - Separa con un clic los nombres que llegan sin separar el apellido.
 - Añade PDF arrastrándolos, compara las posibles copias y respalda en Google Drive.
 
-Solo atiende a tu equipo y no carga nada de internet.
+Solo atiende a tu equipo, y sus pantallas no cargan nada de internet.
 
 ### Instalar o actualizar
 

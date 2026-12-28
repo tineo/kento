@@ -41,8 +41,8 @@ kento ui
 ```
 
 Abre la biblioteca en el navegador. Arrastra ahí tus PDF, revisa sus datos con el PDF al lado
-y confirma los que estén bien. Solo atiende a tu equipo y no carga nada de internet; para
-cerrarlo, pulsa Ctrl-C en la terminal.
+y confirma los que estén bien. Solo atiende a tu equipo, y sus pantallas no cargan nada de
+internet. Para cerrarlo, pulsa Ctrl-C en la terminal.
 
 Todo se puede hacer también sin salir de la terminal:
 

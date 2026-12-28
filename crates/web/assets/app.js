@@ -490,7 +490,6 @@ async function loadDrive() {
 function renderDrive() {
   const { signed_in: signedIn, files, pending, not_here: notHere, activity } = state.drive;
   const busy = activity.state === "waiting" || activity.state === "working";
-  const start = (action) => async () => { await attempt(() => post(`drive/${action}`)); await loadDrive(); };
   const figure = (value, label) => h("div", null, h("dt", null, label), h("dd", null, value.toLocaleString("es")));
   $("drive").replaceChildren(
     h("h1", null, "Google Drive"),
@@ -501,22 +500,25 @@ function renderDrive() {
             h("dl", { className: "figures" }, figure(files, "PDF en la biblioteca"), figure(pending, "sin respaldar"), notHere > 0 && figure(notHere, "no están en este equipo")),
             renderActivity(activity),
             h("div", { className: "actions" },
-              h("button", { type: "button", className: "primary", disabled: busy, onclick: start("backup") }, "Respaldar ahora"),
-              notHere > 0 && h("button", { type: "button", disabled: busy, onclick: start("download") }, "Bajar los que faltan")),
+              h("button", { type: "button", className: "primary", disabled: busy, onclick: () => tellDrive("backup") }, "Respaldar ahora"),
+              notHere > 0 && h("button", { type: "button", disabled: busy, onclick: () => tellDrive("download") }, "Bajar los que faltan"),
+              h("button", { type: "button", className: "quiet", disabled: busy, onclick: () => signIn() }, "Iniciar sesión otra vez")),
           ]
         : [
             h("p", null, "Para empezar hace falta el archivo de credenciales que se crea, gratis, en Google Cloud. ",
               h("a", { href: "https://github.com/tineo/kento/blob/main/docs/google-drive.md", target: "_blank", rel: "noreferrer" }, "Cómo conseguirlo")),
             renderActivity(activity),
             h("label", { className: "button primary", htmlFor: "credentials" }, "Elegir credenciales.json"),
-            h("input", { type: "file", id: "credentials", className: "hidden-input", accept: "application/json,.json", onchange: signIn }),
+            h("input", { type: "file", id: "credentials", className: "hidden-input", accept: "application/json,.json", onchange: ({ currentTarget }) => currentTarget.files.length && signIn(currentTarget.files[0]) }),
           ]));
 }
 
 function renderActivity(activity) {
   switch (activity.state) {
     case "waiting":
-      return h("p", null, "Da permiso en la pestaña de Google que se abrió. ", activity.url && h("a", { href: activity.url, target: "_blank" }, "Abrirla otra vez"));
+      return h("p", null, "Falta que des permiso en la página de Google. ",
+        h("a", { href: activity.url, target: "_blank", rel: "noreferrer" }, "Abrirla"), " ",
+        h("button", { type: "button", className: "quiet", onclick: () => tellDrive("login", "DELETE") }, "Cancelar"));
     case "working":
       return activity.total
         ? [h("p", { className: "hint" }, `${activity.number} de ${activity.total}: ${activity.name}`), h("progress", { max: 100, value: activity.percent, "aria-label": activity.name })]
@@ -530,12 +532,18 @@ function renderActivity(activity) {
   }
 }
 
-async function signIn(event) {
-  const [file] = event.currentTarget.files;
-  if (!file) return;
-  // La pestaña se abre ya: más tarde, el navegador la bloquearía por no venir de un clic.
+async function tellDrive(action, method = "POST") {
+  await attempt(() => api(`drive/${action}`, { method }));
+  await loadDrive();
+}
+
+/** Abre la página de Google donde se da permiso. Sin archivo, con las credenciales de la última vez. */
+async function signIn(file) {
+  // La pestaña se abre ya: más tarde, el navegador la bloquearía por no venir de un clic. Si
+  // aun así la bloquea, queda el enlace.
   const tab = window.open("about:blank");
-  const answer = await attempt(async () => post("drive/login", await file.text()));
+  if (tab) tab.opener = null;
+  const answer = await attempt(async () => post("drive/login", file && (await file.text())));
   if (answer && tab) tab.location = answer.url;
   else tab?.close();
   await loadDrive();
@@ -578,7 +586,8 @@ async function addWaiting() {
       const added = await post(`works?name=${encodeURIComponent(file.name)}`, file);
       last = added.id;
       const link = h("a", { href: `#/obra/${added.id}` }, added.duplicate ? "Ya la tenías" : "Añadida");
-      status.replaceChildren(link, added.warnings.length ? ` · ${added.warnings.map(sentence).join(". ")}` : "");
+      const later = added.incomplete ? " Más tarde, ábrela y pulsa «Volver a preguntar»." : "";
+      status.replaceChildren(link, added.warnings.length ? ` · ${added.warnings.map(sentence).join(". ")}.${later}` : "");
     } catch (error) {
       status.className = "wrong";
       status.textContent = error.message;
