@@ -10,21 +10,28 @@ mano.
 
 ## Instalar
 
-En Mac con Apple Silicon (M1 o posterior) y Linux (x86_64 y ARM):
+En Linux (x86_64 y ARM):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
 ```
 
+En Mac todavía no hay un paquete, pero se compila en un par de minutos con
+[Rust](https://rustup.rs):
+
+```sh
+cargo install --locked --git https://github.com/tineo/kento kento
+```
+
 Para leer los PDF hace falta Poppler:
 
 ```sh
-brew install poppler               # Mac
 sudo apt install poppler-utils     # Ubuntu y Debian
+brew install poppler               # Mac
 ```
 
-La misma orden sirve para actualizar. Para desinstalar, borra `~/.local/bin/kento`. En otros
-sistemas se puede compilar con Rust: `cargo install --git https://github.com/tineo/kento kento`.
+Las mismas órdenes sirven para actualizar. Para desinstalar, borra `~/.local/bin/kento` o usa
+`cargo uninstall kento`.
 
 ## Usar
 

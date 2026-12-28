@@ -1,0 +1,102 @@
+# Compila `kento` para Linux y lo publica en Releases, con las notas de CHANGELOG.md.
+#
+# Se lanza al subir una etiqueta como v0.1.0, o a mano desde la pestaña Actions, con «Run
+# workflow». A mano, en `main` publica la versión que diga Cargo.toml; en otra rama solo
+# compila.
+#
+# Falta el paquete para Mac con Apple Silicon: GitHub tiene pocos equipos de esos y el trabajo
+# se quedaba en cola sin arrancar.
+name: Publicar versión
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  compilar:
+    name: Compilar para Linux ${{ matrix.arquitectura }}
+    runs-on: ${{ matrix.equipo }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - arquitectura: x86_64
+            equipo: ubuntu-latest
+            paquete: linux-x86_64
+          - arquitectura: ARM
+            equipo: ubuntu-24.04-arm
+            paquete: linux-arm64
+    steps:
+      - uses: actions/checkout@v7
+      - name: Preparar
+        id: preparar
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q musl-tools
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add "$(uname -m)-unknown-linux-musl"
+          echo "rust=$(rustc --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+      # Las dependencias son casi todo lo que hay que compilar, y rara vez cambian.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ matrix.paquete }}-${{ steps.preparar.outputs.rust }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ${{ matrix.paquete }}-${{ steps.preparar.outputs.rust }}-
+      - name: Compilar y empaquetar
+        run: |
+          # Con musl sale un programa estático, que sirve en cualquier distribución.
+          destino="$(uname -m)-unknown-linux-musl"
+          cargo build --release --locked --package kento --target "$destino"
+          mkdir paquete
+          cp "target/$destino/release/kento" LICENSE README.md paquete/
+          paquete/kento --version
+          tar -czf kento-${{ matrix.paquete }}.tar.gz -C paquete kento LICENSE README.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kento-${{ matrix.paquete }}
+          path: kento-${{ matrix.paquete }}.tar.gz
+          if-no-files-found: error
+
+  publicar:
+    name: Publicar en Releases
+    needs: compilar
+    if: github.ref_type == 'tag' || github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: paquetes
+          merge-multiple: true
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::La etiqueta es $GITHUB_REF_NAME y Cargo.toml dice $version"; exit 1
+          fi
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "::error::La $version ya está publicada: cambia el número en Cargo.toml"; exit 1
+          fi
+          awk -v version="$version" '/^## /{on = ($2 == version); next} on' CHANGELOG.md > notas.md
+          grep -q . notas.md || { echo "::error::Faltan sus notas en CHANGELOG.md"; exit 1; }
+          (cd paquetes && sha256sum kento-*.tar.gz | tee SHA256SUMS)
+          gh release create "v$version" --target "$GITHUB_SHA" --title "Kento $version" \
+            --notes-file notas.md paquetes/*

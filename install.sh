@@ -1,5 +1,5 @@
 #!/bin/sh
-# Instala la última versión de Kento en un Mac con Apple Silicon o en Linux:
+# Instala la última versión de Kento en Linux:
 #
 #   curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
 #
@@ -7,18 +7,15 @@
 # administrador.
 set -eu
 
+repository=tineo/kento
+
 main() {
     folder=${KENTO_BIN:-$HOME/.local/bin}
     case "$(uname -s) $(uname -m)" in
-        "Darwin arm64") package=kento-macos-arm64.tar.gz ;;
-        # Una terminal abierta con Rosetta dice que el equipo es un Intel.
-        "Darwin x86_64")
-            if [ "$(sysctl -n hw.optional.arm64 2> /dev/null)" != 1 ]; then
-                echo "Para un Mac con Intel hay que compilarlo, con Rust instalado:" >&2
-                echo "  cargo install --git https://github.com/tineo/kento kento" >&2
-                exit 1
-            fi
-            package=kento-macos-arm64.tar.gz
+        Darwin*)
+            echo "Todavía no hay un paquete para Mac. Con Rust instalado, esto lo compila:" >&2
+            echo "  cargo install --locked --git https://github.com/$repository kento" >&2
+            exit 1
             ;;
         "Linux x86_64") package=kento-linux-x86_64.tar.gz ;;
         "Linux aarch64" | "Linux arm64") package=kento-linux-arm64.tar.gz ;;
@@ -30,11 +27,11 @@ main() {
 
     temporary=$(mktemp -d)
     trap 'rm -rf "$temporary"' EXIT
-    release=https://github.com/tineo/kento/releases/latest/download
+    release=https://github.com/$repository/releases/latest/download
     echo "Descargando $package…"
     curl -fsSL -o "$temporary/$package" "$release/$package"
     curl -fsSL -o "$temporary/SHA256SUMS" "$release/SHA256SUMS"
-    (cd "$temporary" && grep " $package\$" SHA256SUMS | check) || {
+    (cd "$temporary" && grep " $package\$" SHA256SUMS | sha256sum -c - > /dev/null) || {
         echo "Lo descargado no es lo que se publicó. No se ha instalado nada." >&2
         exit 1
     }
@@ -52,26 +49,16 @@ main() {
             echo
             echo "Para usarlo escribiendo solo «kento», añade su carpeta al PATH y abre otra terminal:"
             case "${SHELL:-}" in
-                */zsh) echo "  echo 'export PATH=\"$folder:\$PATH\"' >> ~/.zshrc" ;;
-                *) echo "  echo 'export PATH=\"$folder:\$PATH\"' >> ~/.bashrc" ;;
+                */zsh) startup=~/.zshrc ;;
+                *) startup=~/.bashrc ;;
             esac
+            echo "  echo 'export PATH=\"$folder:\$PATH\"' >> $startup"
             ;;
     esac
     if ! command -v pdftotext > /dev/null; then
         echo
-        echo "Falta Poppler, que es lo que lee los PDF:"
-        case "$(uname -s)" in
-            Darwin) echo "  brew install poppler" ;;
-            *) echo "  sudo apt install poppler-utils   (o el paquete de tu distribución)" ;;
-        esac
-    fi
-}
-
-check() {
-    if command -v sha256sum > /dev/null; then
-        sha256sum -c - > /dev/null
-    else
-        shasum -a 256 -c - > /dev/null
+        echo "Falta Poppler, que es lo que lee los PDF. En Ubuntu y Debian:"
+        echo "  sudo apt install poppler-utils"
     fi
 }
 
