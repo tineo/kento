@@ -1,5 +1,35 @@
 # Cambios
 
+## 0.3.1
+
+Lee mejor las tesis, con lo aprendido de las primeras de verdad.
+
+- Un título corto ya no se pierde cuando lleva un subtítulo debajo.
+- Si el archivo guarda el nombre del autor al revés que la portada, sabe cuál es el apellido. Si
+  solo lo dice el PDF, pregunta cuál es en vez de darlo por hecho.
+- Reconoce el nombre completo de las universidades en inglés, y el grado cuando la portada solo
+  nombra el programa.
+
+Para corregir las obras que ya tienes, ábrelas y pulsa **Volver a preguntar**. Lo que hayas
+cambiado a mano se respeta.
+
+### Instalar o actualizar
+
+En Linux (x86_64 y ARM) y en Mac con Apple Silicon (M1 o posterior):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
+```
+
+En un Mac con Intel se compila en un par de minutos con [Rust](https://rustup.rs):
+
+```sh
+cargo install --locked --git https://github.com/tineo/kento kento
+```
+
+Necesita Poppler: `sudo apt install poppler-utils` en Ubuntu y Debian, o `brew install poppler`
+en Mac.
+
 ## 0.3.0
 
 Exporta tus referencias a BibTeX y CSL-JSON.

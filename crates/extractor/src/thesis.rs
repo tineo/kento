@@ -42,12 +42,14 @@ pub fn read(pages: &[String]) -> Option<Cover> {
         .map(str::trim)
         .filter(|line| !line.is_empty())
         .collect();
-    let degree = degree(&lines);
+    let degree = degree(&lines).or_else(|| programme(front));
     if degree.is_none() && !lines.iter().any(|line| announces_a_thesis(line)) {
         return None;
     }
+    let universities = universities(pages);
+    let institution = institution(&lines).or_else(|| most_mentioned(&universities));
     Some(Cover {
-        institution: institution(&lines).or_else(|| most_mentioned_university(pages)),
+        institution: institution.map(|name| whole_name(name, &universities)),
         faculty: faculty(&lines),
         degree,
         authors: people(&lines, Role::Author),
@@ -72,22 +74,46 @@ impl Cover {
         })
     }
 
+    /// Completa los autores con el que guarda el archivo, `embedded`.
+    pub fn guess_author(&mut self, front: &str, title: Option<&str>, embedded: Option<&str>) {
+        let embedded = embedded.and_then(parse_person);
+        if self.authors.is_empty() {
+            let author = self.unlabelled_author(front, title, embedded.as_ref());
+            self.authors.extend(author);
+        }
+        for author in &mut self.authors {
+            if let Some(split) = embedded
+                .as_ref()
+                .and_then(|other| split_by_order(author, other))
+            {
+                *author = split;
+            }
+        }
+    }
+
     /// En algunas carátulas el autor va sin etiqueta. Vale el que trae el archivo, si
     /// se lee en la portada: a menudo es solo el usuario del ordenador. Si no, el único
     /// nombre de la portada que quede sin explicar y no sea parte del título.
-    pub fn guess_author(&mut self, front: &str, title: Option<&str>, embedded: Option<&str>) {
-        if !self.authors.is_empty() {
-            return;
-        }
+    fn unlabelled_author(
+        &self,
+        front: &str,
+        title: Option<&str>,
+        embedded: Option<&Contributor>,
+    ) -> Option<Contributor> {
         let page = squash(front);
-        let embedded = embedded.and_then(parse_person).filter(|author| {
+        let embedded = embedded.filter(|author| {
             let name = author.to_string();
             name.split_whitespace()
                 .all(|word| page.contains(&squash(word)))
         });
         if let Some(author) = embedded {
-            self.authors.push(author);
-            return;
+            // Mejor como lo escribe la portada, que puede llevar otro orden.
+            let mut shown = front.lines().filter_map(parse_person);
+            let shown = shown.find(|shown| {
+                matches!(author, Contributor::Literal { .. })
+                    && split_by_order(shown, author).is_some()
+            });
+            return Some(shown.unwrap_or_else(|| author.clone()));
         }
         let title = title.map(squash).unwrap_or_default();
         let lines: Vec<&str> = front
@@ -99,10 +125,30 @@ impl Cover {
             .filter(|&i| !self.explains(lines[i]) && !title.contains(&squash(lines[i])))
             .filter(|&i| !is_place(&lines[i..]))
             .filter_map(|i| parse_person(lines[i]));
-        if let (Some(name), None) = (names.next(), names.next()) {
-            self.authors.push(name);
+        match (names.next(), names.next()) {
+            (Some(name), None) => Some(name),
+            _ => None,
         }
     }
+}
+
+/// Separa un nombre de la portada si el archivo lo guarda al revés: en «Tuomas Tiensuu» y
+/// «Tiensuu Tuomas», lo que cambia de sitio es el apellido.
+fn split_by_order(shown: &Contributor, stored: &Contributor) -> Option<Contributor> {
+    let (Contributor::Literal { name: shown, .. }, Contributor::Literal { name: stored, .. }) =
+        (shown, stored)
+    else {
+        return None;
+    };
+    let shown: Vec<&str> = shown.split_whitespace().collect();
+    let key = |words: &[&str]| words.iter().map(|word| squash(word)).collect::<Vec<_>>();
+    let stored = key(&stored.split_whitespace().collect::<Vec<_>>());
+    let cut = (1..shown.len()).find(|&cut| {
+        let (given, family) = shown.split_at(cut);
+        key(&[family, given].concat()) == stored
+    })?;
+    let (given, family) = shown.split_at(cut);
+    Contributor::person(Some(&given.join(" ")), &family.join(" ")).ok()
 }
 
 fn is_label(line: &str) -> bool {
@@ -111,6 +157,7 @@ fn is_label(line: &str) -> bool {
         || announces_a_thesis(line)
         || label(line).is_some()
         || degree_phrase(line).is_some()
+        || is_programme(line)
         || regex_is_match!(
             r"(?i)\bdecana de am[ée]rica\b|^(?:programa|curso|carrera|departamento) de\b",
             line
@@ -178,7 +225,8 @@ fn announces_a_thesis(line: &str) -> bool {
 
 fn is_institution(line: &str) -> bool {
     let named = regex_is_match!(
-        r"(?ix)^(?:la\s+)?(?:pontificia\s+)?universi(?:dad|dade|ty)\b | ^[\p{L}\s.]+\suniversity$
+        r"(?ix)^(?:la\s+)?(?:pontificia\s+)?universi(?:dad|dade|ty)\b
+          | ^[\p{L}\s.-]+\suniversity(?:\s+of\s+[\p{L}\s]+)?$
           | ^instituto\s+(?:tecnol|polit|superior|universit|federal) | ^escuela\s+(?:superior|polit|nacional|militar|naval)
           | ^[\p{L}\s]*institute\s+of\s+technology$",
         line
@@ -195,29 +243,59 @@ fn institution(lines: &[&str]) -> Option<String> {
     Some(calm(name.trim_end_matches('.')))
 }
 
-/// La universidad puede ser un logotipo en la carátula, o ir en medio de una frase.
-/// Las primeras páginas la nombran varias veces.
-fn most_mentioned_university(pages: &[String]) -> Option<String> {
-    let mut mentions: HashMap<String, usize> = HashMap::new();
+/// Las universidades que nombra el texto, y cuántas veces.
+fn universities(pages: &[String]) -> HashMap<String, usize> {
+    let mut mentions = HashMap::new();
     let pattern = regex!(
         r"(?x) (?:Pontificia\s+)? Universidade? (?:\s+(?:de|del|do|da|dos|la|las|los|y|e|\p{Lu}\p{Ll}+))* \s+\p{Lu}\p{Ll}+
-          | University\s+of (?:\s+(?:the|\p{Lu}\p{Ll}+))+ | (?:\p{Lu}\p{Ll}+\s+)+University"
+          | (?:\p{Lu}[\p{L}-]*[\x20\t]+)* University (?:\s+of (?:\s+(?:the|\p{Lu}\p{Ll}+))+)?"
     );
     for page in pages {
-        for found in pattern.find_iter(page) {
-            let name = found
-                .as_str()
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
-            *mentions.entry(name).or_default() += 1;
+        for found in pattern.find_iter(&flowing(page)) {
+            let mut words: Vec<&str> = found.as_str().split_whitespace().collect();
+            // «At Stanford University», al empezar una frase.
+            let opens = |word: &&str| matches!(*word, "The" | "At" | "In" | "From" | "By" | "This");
+            words.drain(..words.iter().take_while(|word| opens(word)).count());
+            if words.len() > 1 {
+                *mentions.entry(words.join(" ")).or_default() += 1;
+            }
         }
     }
+    mentions
+}
+
+/// La universidad puede ser un logotipo en la carátula, o ir en medio de una frase.
+/// Las primeras páginas la nombran varias veces.
+fn most_mentioned(universities: &HashMap<String, usize>) -> Option<String> {
     // A igual número de menciones, el nombre más largo es el más completo.
-    let best = mentions
-        .into_iter()
-        .max_by_key(|(name, times)| (*times, name.len(), name.clone()));
-    best.map(|(name, _)| name)
+    let best = universities
+        .iter()
+        .max_by_key(|(name, times)| (**times, name.len(), *name));
+    best.map(|(name, _)| name.clone())
+}
+
+/// «University of Applied Sciences», a secas, es el final de un nombre más largo.
+fn whole_name(name: String, universities: &HashMap<String, usize>) -> String {
+    let longer = universities.keys().filter(|longer| {
+        let before = longer.strip_suffix(name.as_str());
+        before.is_some_and(|before| before.ends_with(' '))
+    });
+    longer
+        .max_by_key(|longer| (longer.len(), *longer))
+        .cloned()
+        .unwrap_or(name)
+}
+
+/// El texto con cada párrafo seguido, porque un nombre puede partirse entre dos líneas. Las
+/// líneas cortas, como las de una portada, se quedan cada una por su cuenta.
+fn flowing(page: &str) -> String {
+    // Con el interlineado de una tesis, entre línea y línea puede venir una en blanco.
+    let lines = page.lines().map(str::trim).filter(|line| !line.is_empty());
+    let lines = lines.map(|line| {
+        let is_paragraph = line.chars().count() >= 50;
+        format!("{line}{}", if is_paragraph { ' ' } else { '\n' })
+    });
+    lines.collect()
 }
 
 /// Cuanto menor, más se parece a una facultad.
@@ -316,6 +394,36 @@ fn degree(lines: &[&str]) -> Option<String> {
     })
 }
 
+/// «Maestría en Gestión Pública» o «Master’s Degree Programme in Cybersecurity», en una línea de
+/// la portada.
+fn is_programme(line: &str) -> bool {
+    let named = regex_is_match!(
+        r"(?ix)^(?:programa\s+(?:acad[ée]mico\s+)?de\s+)?
+          (?: maestr[íi]a | doctorado | mestrado | doutorado | licenciatura | m[áa]ster
+            | (?:master|bachelor|doctor)(?:['’]?s)?(?:\s+degree)?(?:\s+program(?:me)?)? )
+          \s+(?:en|em|in|of|de)\s+\S",
+        line
+    );
+    // «Maestría en línea: retos de los docentes» es un título.
+    let words = line
+        .split_whitespace()
+        .filter(|word| !matches!(*word, "in" | "for" | "degree" | "program" | "programme"));
+    named && is_proper_name(&words.collect::<Vec<_>>().join(" "))
+}
+
+/// El programa que nombra la portada, si no dice «para optar el grado de».
+fn programme(front: &str) -> Option<String> {
+    let lines: Vec<&str> = front
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let first = lines.iter().position(|line| is_programme(line))?;
+    let name = with_continuation(&lines[first..]);
+    let name = regex!(r"(?i)^programa\s+(?:acad[ée]mico\s+)?de\s+").replace(&name, "");
+    Some(calm(name.trim_end_matches('.')))
+}
+
 // Personas ------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -397,6 +505,9 @@ fn label(line: &str) -> Option<(Role, &str)> {
             _ => None,
         }
     };
+    // «Author (authors)».
+    let role =
+        |text: &str| role(text).or_else(|| role(&regex!(r"\s*\([^)]*\)").replace_all(text, "")));
     if let Some((head, tail)) = line.split_once(':')
         && let Some(role) = role(head)
     {
@@ -486,6 +597,8 @@ fn last_year(page: &str) -> Option<u16> {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use kento_core::{BlankName, Contributor};
 
     use super::{Cover, read};
@@ -679,6 +792,105 @@ mod tests {
         assert_eq!(found.authors, [Contributor::literal("Jane Q. Doe")?]);
         assert_eq!(found.advisors, [Contributor::literal("John R. Smith")?]);
         Ok(())
+    }
+
+    #[test]
+    fn a_name_stored_backwards_tells_the_surname() -> Result<(), BlankName> {
+        let split = Contributor::person;
+        for (shown, stored, expected) in [
+            (
+                "Tuomas Tiensuu",
+                "Tiensuu Tuomas",
+                split(Some("Tuomas"), "Tiensuu")?,
+            ),
+            (
+                "José Luis Quispe Mamani",
+                "QUISPE MAMANI JOSE LUIS",
+                split(Some("José Luis"), "Quispe Mamani")?,
+            ),
+            // En el mismo orden, o si es de otro, no se sabe más que antes.
+            ("Ana Paz", "Ana Paz", Contributor::literal("Ana Paz")?),
+            ("Ana Paz", "Usuario HP", Contributor::literal("Ana Paz")?),
+        ] {
+            let labelled = format!("TESIS\nAUTOR:\n{shown}\nLima\n2021");
+            let unlabelled = format!("{shown}\nMinería informal en Puno\nTESIS\nLima\n2021");
+            for page in [labelled, unlabelled] {
+                let mut found = cover(&page);
+                found.guess_author(&page, Some("Minería informal en Puno"), Some(stored));
+                assert_eq!(
+                    found.authors,
+                    slice::from_ref(&expected),
+                    "{shown} · {stored}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_cover_that_only_names_the_programme() {
+        for (line, degree) in [
+            (
+                "Master’s Degree Programme in Cybersecurity",
+                "Master’s Degree Programme in Cybersecurity",
+            ),
+            (
+                "Master of Science in Computer Engineering",
+                "Master of Science in Computer Engineering",
+            ),
+            (
+                "PROGRAMA DE MAESTRÍA EN GESTIÓN PÚBLICA",
+                "Maestría en Gestión Pública",
+            ),
+            (
+                "Programa Académico de Doctorado en Educación",
+                "Doctorado en Educación",
+            ),
+        ] {
+            let found = cover(&format!("Agua y salud\nTESIS\n{line}\nAna Paz\n2021"));
+            assert_eq!(found.degree.as_deref(), Some(degree));
+            assert!(found.explains(line), "no es el título: {line}");
+        }
+        // Lo que dice «para optar el grado de» es más preciso.
+        let both = "MAESTRÍA EN SALUD\nTESIS\nPara optar el Grado Académico de Magíster en Epidemiología\n2021";
+        assert_eq!(
+            cover(both).degree.as_deref(),
+            Some("Magíster en Epidemiología")
+        );
+        for title in [
+            "Maestría en línea: retos de los docentes",
+            "Master data management in small companies",
+        ] {
+            let found = cover(&format!("{title}\nTESIS\n2021"));
+            assert_eq!(found.degree, None);
+            assert!(!found.explains(title), "{title}");
+        }
+    }
+
+    #[test]
+    fn a_university_named_only_in_the_text() {
+        let institution = |text: &str| {
+            let pages = ["Agua y salud\nThesis\n2021", text].map(str::to_owned);
+            read(&pages).and_then(|cover| cover.institution)
+        };
+        for (text, expected) in [
+            (
+                "This thesis was written during the spring at the South-Eastern Finland\n\n\
+                 University of Applied Sciences. The University of Applied Sciences thanks the\n\
+                 company. Every University of Applied Sciences in the country has its own rules.",
+                "South-Eastern Finland University of Applied Sciences",
+            ),
+            (
+                "Doctor of Philosophy in Computer Science\nUniversity of Michigan",
+                "University of Michigan",
+            ),
+            (
+                "At Stanford University we studied it. The research was done with other people.",
+                "Stanford University",
+            ),
+        ] {
+            assert_eq!(institution(text).as_deref(), Some(expected));
+        }
     }
 
     #[test]

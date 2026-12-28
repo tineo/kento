@@ -117,7 +117,7 @@ fn read_locally(
     let mut cover = may_be_a_thesis
         .then(|| thesis::read(&content.pages))
         .flatten();
-    let title = title::find(content, |line| {
+    let title = title::find(content, cover.is_some(), |line| {
         cover.as_ref().is_some_and(|cover| cover.explains(line))
     });
     if let Some(cover) = &mut cover {

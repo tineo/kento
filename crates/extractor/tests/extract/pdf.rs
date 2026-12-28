@@ -91,6 +91,7 @@ fn escape(text: &str) -> String {
 /// Un byte por carácter, así que contar caracteres es contar bytes.
 fn to_win_ansi(c: char) -> u8 {
     match c {
+        '’' => 0x92,
         '–' => 0x96,
         '—' => 0x97,
         _ => u8::try_from(c).unwrap_or(b'?'),

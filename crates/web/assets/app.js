@@ -279,7 +279,12 @@ function renderMatches(work) {
 // Los nombres que llegaron enteros: «Ashish Vaswani» no dice cuál es el apellido.
 function renderUnsplit(field) {
   const people = new Set((field.value ?? "").split("; "));
-  const names = state.open.unsplit_names.filter(({ name }) => people.has(name));
+  // Los servicios dan primero el nombre. En un PDF, «Tiensuu Tuomas» puede ir al revés.
+  const onlyFromPdf = field.sources.length > 0 && field.sources.every((source) => source === "pdf");
+  const names = state.open.unsplit_names.filter(({ name }) => people.has(name)).map(({ name, options }) => {
+    const [only, ...rest] = options;
+    return { name, options: onlyFromPdf && !rest.length ? [only, only.split(", ").reverse().join(", ")] : options };
+  });
   const obvious = names.filter(({ options }) => options.length === 1);
   const doubtful = names.filter(({ options }) => options.length > 1);
   if (!names.length) return null;

@@ -425,6 +425,73 @@ fn a_thesis_goes_from_pdf_to_searchable_draft() -> TestResult {
     Ok(())
 }
 
+/// Como una tesis finlandesa de verdad: el título es corto y va en letra mayor que el
+/// subtítulo, el autor no tiene etiqueta y el archivo lo guarda con el apellido delante.
+#[test]
+fn a_thesis_with_a_short_title_and_a_subtitle() -> TestResult {
+    let bench = Bench::new()?;
+    let thesis = pdf::write(
+        &[("Author", "Tiensuu Tuomas")],
+        &[
+            &[
+                (12, "Tuomas Tiensuu"),
+                (18, "DevSecOps adoption"),
+                (14, "Improving visibility in application security"),
+                (12, "Master’s thesis"),
+                (12, "Master’s Degree Programme in Cybersecurity"),
+                (12, "2022"),
+            ],
+            &[
+                (10, "Author (authors)"),
+                (10, "Tuomas Tiensuu"),
+                (10, "Degree title"),
+                (10, "Master’s Degree Programme in Cybersecurity"),
+                (10, "Time"),
+                (10, "April 2022"),
+                (10, "Thesis title"),
+                (10, "DevSecOps adoption"),
+                (10, "Improving visibility in application security"),
+                (10, "Supervisor"),
+                (10, "Kimmo Kääriäinen"),
+                (10, "Abstract"),
+                (
+                    10,
+                    "For organizations to be able to build digital products that are as secure",
+                ),
+                (
+                    10,
+                    "as possible for their customers, security must be implemented in every step",
+                ),
+                (
+                    10,
+                    "of the development. This thesis was written at the South-Eastern Finland",
+                ),
+                (10, "University of Applied Sciences."),
+                (10, "Keywords: DevSecOps, security"),
+            ],
+        ],
+    );
+    let found = bench.offline(&thesis)?.proposals.remove(0).data;
+    assert_eq!(
+        found.title.as_deref(),
+        Some("DevSecOps adoption: Improving visibility in application security")
+    );
+    assert_eq!(
+        found.authors,
+        [Contributor::person(Some("Tuomas"), "Tiensuu")?]
+    );
+    assert_eq!(found.advisors, [Contributor::literal("Kimmo Kääriäinen")?]);
+    assert_eq!(
+        found.institution.as_deref(),
+        Some("South-Eastern Finland University of Applied Sciences")
+    );
+    assert_eq!(
+        found.degree.as_deref(),
+        Some("Master’s Degree Programme in Cybersecurity")
+    );
+    Ok(())
+}
+
 #[test]
 fn unreadable_pdfs_get_in_with_a_warning() -> TestResult {
     let bench = Bench::new()?;

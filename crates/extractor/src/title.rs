@@ -12,7 +12,11 @@ const MAX_LENGTH: usize = 300;
 
 /// Busca el título. `is_other` dice qué líneas de la portada son otra cosa, como el
 /// nombre de la universidad.
-pub fn find(content: &PdfContent, is_other: impl Fn(&str) -> bool) -> Option<String> {
+pub fn find(
+    content: &PdfContent,
+    is_thesis: bool,
+    is_other: impl Fn(&str) -> bool,
+) -> Option<String> {
     // El título guardado en el archivo solo vale si se lee en la primera página:
     // muchas veces es «Microsoft Word - tesis_final2.docx».
     let front = squash(content.front());
@@ -20,11 +24,23 @@ pub fn find(content: &PdfContent, is_other: impl Fn(&str) -> bool) -> Option<Str
         let key = squash(title);
         title.split_whitespace().count() >= 3 && !is_furniture(title) && front.contains(&key)
     });
+    let blocks = blocks(&content.front_lines, is_other);
+    // Encima del título de un artículo puede ir el nombre de la revista.
+    let whole = |i: usize| match short_title(&blocks, i).filter(|_| is_thesis) {
+        Some(short) if short.ends_with(|c: char| c.is_ascii_punctuation()) => {
+            format!("{short} {}", blocks[i].text)
+        }
+        Some(short) => format!("{short}: {}", blocks[i].text),
+        None => blocks[i].text.clone(),
+    };
     if let Some(title) = embedded {
-        return Some(title.clone());
+        let key = squash(title);
+        let is_only_a_part =
+            |&i: &usize| squash(&blocks[i].text) == key && whole(i) != blocks[i].text;
+        let part = (0..blocks.len()).find(is_only_a_part);
+        return Some(part.map_or_else(|| title.clone(), whole));
     }
 
-    let blocks = blocks(&content.front_lines, is_other);
     let could_be = |block: &Block| {
         block.text.split_whitespace().count() >= 3 && block.text.chars().count() <= MAX_LENGTH
     };
@@ -46,10 +62,24 @@ pub fn find(content: &PdfContent, is_other: impl Fn(&str) -> bool) -> Option<Str
         let gap = next.top - title.bottom;
         title.text.ends_with(':') && gap > 0.0 && gap < 3.0 * title.height
     });
+    let start = whole(chosen);
     Some(match subtitle {
-        Some(subtitle) => format!("{} {}", title.text, subtitle.text),
-        None => title.text.clone(),
+        Some(subtitle) => format!("{start} {}", subtitle.text),
+        None => start,
     })
+}
+
+/// Un título de una o dos palabras lleva debajo, en letra menor, algo que lo explica: «DevSecOps
+/// adoption», y luego «Improving visibility in application security».
+fn short_title(blocks: &[Block], below: usize) -> Option<&str> {
+    let (above, below) = (blocks.get(below.checked_sub(1)?)?, &blocks[below]);
+    let gap = below.top - above.bottom;
+    let is_title = above.last + 1 == below.first
+        && above.height > 1.08 * below.height
+        && gap > 0.0
+        && gap < 2.2 * above.height
+        && above.text.contains(char::is_alphabetic);
+    is_title.then_some(above.text.as_str())
 }
 
 /// Casi todo el texto de la página va en la letra más grande.
@@ -63,6 +93,9 @@ fn is_uniform(lines: &[Line], largest: f32) -> bool {
 struct Block {
     text: String,
     height: f32,
+    /// El número de su primera línea y el de la última.
+    first: usize,
+    last: usize,
     /// Dónde empiezan su primera línea y la última.
     top: f32,
     bottom: f32,
@@ -70,9 +103,9 @@ struct Block {
 
 /// Junta las líneas seguidas que llevan la misma letra.
 fn blocks(lines: &[Line], is_other: impl Fn(&str) -> bool) -> Vec<Block> {
-    let mut groups: Vec<Vec<&Line>> = Vec::new();
+    let mut groups: Vec<Vec<(usize, &Line)>> = Vec::new();
     let mut previous: Option<&Line> = None;
-    for line in lines {
+    for (number, line) in lines.iter().enumerate() {
         if is_other(&line.text) || is_furniture(&line.text) {
             previous = None;
             continue;
@@ -83,18 +116,20 @@ fn blocks(lines: &[Line], is_other: impl Fn(&str) -> bool) -> Vec<Block> {
             same_size && gap > 0.0 && gap < 2.2 * previous.height
         });
         match groups.last_mut() {
-            Some(group) if follows => group.push(line),
-            _ => groups.push(vec![line]),
+            Some(group) if follows => group.push((number, line)),
+            _ => groups.push(vec![(number, line)]),
         }
         previous = Some(line);
     }
     let blocks = groups.into_iter().filter_map(|group| {
-        let (first, last) = (group.first()?, group.last()?);
+        let (&(first, start), &(last, end)) = (group.first()?, group.last()?);
         Some(Block {
-            text: join_lines(group.iter().map(|line| line.text.as_str())),
-            height: first.height,
-            top: first.top,
-            bottom: last.top,
+            text: join_lines(group.iter().map(|(_, line)| line.text.as_str())),
+            height: start.height,
+            first,
+            last,
+            top: start.top,
+            bottom: end.top,
         })
     });
     blocks.collect()
@@ -162,7 +197,49 @@ mod tests {
         ]);
         let title = "Performance evaluation of a solar cell structure \
                      with the integration of AlGaAs tunnel junction";
-        assert_eq!(find(&content, |_| false).as_deref(), Some(title));
+        assert_eq!(find(&content, false, |_| false).as_deref(), Some(title));
+    }
+
+    #[test]
+    fn a_short_title_goes_with_the_line_that_explains_it() {
+        let mut content = page(&[
+            ("Tuomas Tiensuu", 100.0, 12.0),
+            ("DevSecOps adoption", 140.0, 18.0),
+            ("Improving visibility in application security", 160.0, 14.0),
+            ("2022", 260.0, 12.0),
+        ]);
+        let subtitle = "Improving visibility in application security";
+        let whole = format!("DevSecOps adoption: {subtitle}");
+        assert_eq!(find(&content, true, |_| false), Some(whole.clone()));
+        // Si no es una tesis, podría ser el nombre de la revista.
+        assert_eq!(find(&content, false, |_| false).as_deref(), Some(subtitle));
+        // El archivo guarda a veces solo una parte.
+        content.info.title = Some(subtitle.into());
+        assert_eq!(find(&content, true, |_| false), Some(whole.clone()));
+        content.info.title = Some(whole.clone());
+        assert_eq!(find(&content, true, |_| false), Some(whole));
+
+        for (above, top) in [("DevSecOps?", 140.0), ("Tesis lejana", 60.0)] {
+            let content = page(&[(above, top, 18.0), (subtitle, 160.0, 14.0)]);
+            let expected = match above {
+                "DevSecOps?" => format!("DevSecOps? {subtitle}"),
+                _ => subtitle.to_owned(),
+            };
+            assert_eq!(find(&content, true, |_| false), Some(expected));
+        }
+        // El autor puede ir justo encima, en letra menor.
+        let content = page(&[("Ana Paz", 142.0, 12.0), (subtitle, 160.0, 14.0)]);
+        assert_eq!(find(&content, true, |_| false).as_deref(), Some(subtitle));
+        // Entre los dos hay otra cosa, así que no van juntos.
+        let content = page(&[
+            ("Kybernetes", 130.0, 18.0),
+            ("TESIS", 145.0, 12.0),
+            (subtitle, 160.0, 14.0),
+        ]);
+        assert_eq!(
+            find(&content, true, |line| line == "TESIS").as_deref(),
+            Some(subtitle)
+        );
     }
 
     #[test]
@@ -178,7 +255,7 @@ mod tests {
         ]);
         let title =
             "Un enfoque de enseñanza de la Astronomía: Algunas consideraciones epistemológicas";
-        assert_eq!(find(&content, |_| false).as_deref(), Some(title));
+        assert_eq!(find(&content, false, |_| false).as_deref(), Some(title));
     }
 
     #[test]
@@ -188,7 +265,7 @@ mod tests {
             ("Trabajo presentado al concurso", 400.0, 14.0),
         ]);
         assert_eq!(
-            find(&content, |_| false).as_deref(),
+            find(&content, false, |_| false).as_deref(),
             Some("Minería informal en Puno")
         );
     }
@@ -201,7 +278,7 @@ mod tests {
         ]);
         let is_university = |line: &str| line.starts_with("UNIVERSIDAD");
         assert_eq!(
-            find(&content, is_university).as_deref(),
+            find(&content, false, is_university).as_deref(),
             Some("Minería informal en Puno")
         );
     }
@@ -214,21 +291,21 @@ mod tests {
         ]);
         content.info.title = Some("Minería Informal en Puno".into());
         assert_eq!(
-            find(&content, |_| false).as_deref(),
+            find(&content, false, |_| false).as_deref(),
             Some("Minería Informal en Puno")
         );
         // Algunos PDF antiguos de arXiv guardan el sello como título.
         content.pages[0].push_str("\narXiv:hep-th/9711200v3 22 Jan 1998");
         content.info.title = Some("arXiv:hep-th/9711200v3 22 Jan 1998".into());
         assert_eq!(
-            find(&content, |_| false).as_deref(),
+            find(&content, false, |_| false).as_deref(),
             Some("ALGO MUCHO MÁS GRANDE")
         );
         content.info.title = Some("Microsoft Word - tesis final2.docx".into());
         assert_eq!(
-            find(&content, |_| false).as_deref(),
+            find(&content, false, |_| false).as_deref(),
             Some("ALGO MUCHO MÁS GRANDE")
         );
-        assert_eq!(find(&PdfContent::default(), |_| false), None);
+        assert_eq!(find(&PdfContent::default(), false, |_| false), None);
     }
 }
