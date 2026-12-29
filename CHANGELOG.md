@@ -1,5 +1,46 @@
 # Cambios
 
+## 0.4.1
+
+El panel de Google Docs, corregido después de probarlo en un documento de verdad.
+
+- **Lo que otros te marcan sigue ahí.** Al corregir una obra, su referencia se escribía entera de
+  nuevo y se perdían los comentarios que tuviera. Ahora solo cambian las letras que hacen falta.
+- **Las notas al pie y las imágenes se quedan en su sitio.** Una cita pegada a una de ellas podía
+  acabar al otro lado, y las que hubiera dentro de una cita o de una referencia se borraban si esta
+  cambiaba.
+- **Los anexos siguen en su página.** Con un salto de página detrás de la bibliografía, las
+  referencias nuevas salían al otro lado, y el salto se borraba al cambiar la última.
+- **Se cita y se sigue escribiendo.** El cursor queda detrás de la cita, no delante, y no hay que
+  volver a hacer clic en el documento.
+- **Pulsar dos veces no repite la cita.** La obra salía dos veces en el paréntesis, y así se quedaba.
+- **La cita se ve como tu texto** también cuando no es negro, y detrás de un subíndice como el de
+  «CO₂».
+- **En el modo Sugerencias**, lo que se escribe detrás de una cita ya no cuenta como corregirla.
+- **Traer obras es un paso menos:** se pegan en cualquier parte del panel, sin pulsar nada antes.
+- Actualizar un documento largo tarda en torno a un 20 % menos.
+
+Si ya tienes el panel en un documento,
+[cámbialo por el nuevo](https://github.com/tineo/kento/blob/main/docs/google-docs.md#poner-al-día-el-panel).
+Tus obras y tus citas se quedan como están.
+
+### Instalar o actualizar
+
+En Linux (x86_64 y ARM) y en Mac con Apple Silicon (M1 o posterior):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
+```
+
+En un Mac con Intel se compila en un par de minutos con [Rust](https://rustup.rs):
+
+```sh
+cargo install --locked --git https://github.com/tineo/kento kento
+```
+
+Necesita Poppler: `sudo apt install poppler-utils` en Ubuntu y Debian, o `brew install poppler`
+en Mac.
+
 ## 0.4.0
 
 Cita en Google Docs, en APA 7 y APA 6.

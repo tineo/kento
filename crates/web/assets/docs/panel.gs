@@ -71,39 +71,49 @@ function insertCitation(code, page, narrative) {
   const { edition, works } = readLibrary_();
   const work = works.find(({ codes }) => codes.includes(code));
   if (!work) return { problem: 'Esa obra ya no está en la lista. Cierra el panel y vuelve a abrirlo.' };
-  const cursor = DocumentApp.getActiveDocument().getCursor();
+  const document = DocumentApp.getActiveDocument();
+  const cursor = document.getCursor();
   const paragraph = cursor && paragraphOf_(cursor.getElement());
   if (!paragraph) {
     return { problem: 'Haz clic en el documento donde quieras la cita, sin seleccionar nada, y vuelve a pulsar.' };
   }
-  const text = paragraph.editAsText();
-  const content = text.getText();
-  let offset = cursor.getSurroundingTextOffset();
+  const content = paragraph.editAsText().getText();
+  const clicked = cursor.getSurroundingTextOffset();
+  let offset = clicked;
 
   // Junto a otra cita entre paréntesis, comparten paréntesis. Dentro de una que no se puede
   // compartir no se escribe: va detrás.
-  const isBlank = (from, to) => !content.slice(from, to).trim();
-  const near = citations_(marks_(text, content), content)
-    .find(({ start, end }) => isBlank(end, offset) && isBlank(offset, start));
+  const near = near_(paragraph, offset);
   const joins = near && !narrative && !near.narrative && !near.edited && content[near.end - 1] === ')';
   if (joins) offset = near.end - 1;
   else if (near && near.start < offset && offset < near.end) offset = near.end;
 
   const cite = { work, page: page.trim(), narrative };
-  const names = (edition === 'apa6' && work.first) || work.names[0];
-  const said = say_(cite, names, work.year);
+  const said = say_(cite, (edition === 'apa6' && work.first) || work.names[0], work.year);
+  const isSame = ({ code, page }) => work.codes.includes(code) && page === cite.page;
+  if (near && !near.edited && near.narrative === narrative && near.cites.some(isSame)) {
+    // Ya está ahí: alguien ha vuelto a pulsar.
+    document.setCursor(behind_(paragraph, near.end));
+    return { citation: narrative ? said : `(${said})` };
+  }
   const citation = narrative ? said : joins ? `; ${said}` : `(${said})`;
   const before = content.slice(0, offset);
-  const after = content.slice(offset);
   const spaced = joins || !before || /[\s([{«“‘¿¡–—/-]$|(^|\s)["']$/.test(before);
 
-  const beside = Math.max(offset - 1, 0);
-  const look = content ? look_(text, beside) : PLAIN;
-  write_(paragraph, offset, [
+  const pieces = [
     { text: spaced ? '' : ' ' },
     { text: citation, link: linkTo_(cite, citation) },
-    { text: /^[\p{L}\p{N}]/u.test(after) ? ' ' : '' },
-  ], { ...look, bold: false, italic: false, color: content && text.getLinkUrl(beside) ? PLAIN.color : look.color });
+    { text: /^[\p{L}\p{N}]/u.test(content.slice(offset)) ? ' ' : '' },
+  ];
+  const look = lookBeside_(paragraph, offset);
+  const place = offset === clicked ? cursor : behind_(paragraph, offset);
+  if (!place.insertText(textOf_(pieces))) {
+    return { problem: 'Ahí Google no deja escribir. Haz clic en otro sitio del texto y vuelve a pulsar.' };
+  }
+  format_(paragraph, offset, pieces, look);
+  // El cursor se quedaría delante, y lo siguiente que se escribiera también.
+  const end = offset + pieces[0].text.length + citation.length + (joins ? 1 : 0);
+  document.setCursor(behind_(paragraph, end));
   return { citation: narrative ? citation : `(${said})` };
 }
 
@@ -124,6 +134,7 @@ function updateDocument(edition) {
   const mentioned = new Set();
   const written = citations.map((citation) => compose_(citation, labels, edition, mentioned));
   for (let i = citations.length - 1; i >= 0; i--) {
+    release_(citations[i]);
     if (written[i]) rewrite_(citations[i], written[i]);
   }
   writeBibliography_([...labels.values()].map((label) => entry_(label, edition)), references, {
@@ -206,24 +217,13 @@ function readDocument_() {
 
 /** Los párrafos en el orden en que se leen, también los de las tablas. Las notas al pie, al final. */
 function paragraphs_() {
-  const { TABLE, TABLE_ROW, TABLE_CELL } = DocumentApp.ElementType;
-  const paragraphs = [];
-  const walk = (container) => {
-    const children = container.getNumChildren();
-    for (let i = 0; i < children; i++) {
-      const child = container.getChild(i);
-      if (isParagraph_(child)) paragraphs.push(child);
-      else if ([TABLE, TABLE_ROW, TABLE_CELL].includes(child.getType())) walk(child);
-    }
-  };
   const visit = (tab) => {
     const content = tab.asDocumentTab();
-    walk(content.getBody());
-    content.getFootnotes().map((note) => note.getFootnoteContents()).filter(Boolean).forEach(walk);
-    tab.getChildTabs().forEach(visit);
+    const notes = content.getFootnotes().map((note) => note.getFootnoteContents()).filter(Boolean);
+    const own = [content.getBody(), ...notes].flatMap((section) => section.getParagraphs());
+    return own.concat(tab.getChildTabs().flatMap(visit));
   };
-  DocumentApp.getActiveDocument().getTabs().forEach(visit);
-  return paragraphs;
+  return DocumentApp.getActiveDocument().getTabs().flatMap(visit);
 }
 
 const isParagraph_ = (element) =>
@@ -269,8 +269,8 @@ function decode_(text = '') {
 /** Junta las obras que se citan en el mismo paréntesis. */
 function citations_(marks, content) {
   const citations = [];
-  for (const mark of marks.filter(({ kind }) => kind === 'kento')) {
-    const said = content.slice(mark.start, mark.end);
+  for (const mark of marks.filter(({ kind }) => kind === 'kento').flatMap((mark) => apart_(mark, content))) {
+    const { said } = mark;
     // De una cita borrada pueden quedar los paréntesis.
     const empty = !core_(said);
     const edited = !empty && seal_(said) !== mark.seal;
@@ -283,11 +283,51 @@ function citations_(marks, content) {
       citations.push(citation);
     }
     citation.end = mark.end;
+    citation.linked = mark.linked;
     citation.links.push(mark.url);
     citation.edited = citation.edited || edited;
     if (!empty) citation.cites.push(mark);
   }
   return citations.map((citation) => ({ ...citation, content: content.slice(citation.start, citation.end) }));
+}
+
+/** La cita que hay en un sitio, o junto a él sin más que espacios en medio. */
+function near_(paragraph, offset) {
+  const text = paragraph.editAsText();
+  const content = text.getText();
+  const isBlank = (from, to) => !content.slice(from, to).trim();
+  return citations_(marks_(text, content), content)
+    .find(({ start, end }) => isBlank(end, offset) && isBlank(offset, start));
+}
+
+/**
+ * Las citas que hay en un texto con un mismo enlace, y hasta dónde llega detrás de cada una. En el
+ * modo Sugerencias, Google se lo da también a lo que se teclea detrás.
+ */
+function apart_(mark, content) {
+  const text = content.slice(mark.start, mark.end);
+  const said = own_(text, mark);
+  const found = [];
+  for (let at = 0, next; at >= 0; at = next) {
+    next = core_(said) ? text.indexOf(said, at + said.length) : -1;
+    const start = mark.start + at;
+    found.push({ ...mark, said, start, end: start + said.length, linked: next < 0 ? mark.end : mark.start + next });
+  }
+  return found;
+}
+
+/** Lo que es de la cita en un texto que empieza por ella: hasta el paréntesis que la cierra. */
+function own_(text, { seal, page }) {
+  // El que cierra también puede ir suelto: el de una cita borrada, o el que comparten varias.
+  const [left] = /^[\s(;,]*\)/.exec(text) || [];
+  if (left) return left;
+  // Si la página acaba en otro, hay dos seguidos.
+  const [last] = /[\s;,)]*$/.exec(page && pages_(page));
+  const close = `${last})`;
+  for (let at = text.indexOf(close); at >= 0; at = text.indexOf(close, at + 1)) {
+    if (seal_(text.slice(0, at)) === seal) return text.slice(0, at + close.length);
+  }
+  return text;
 }
 
 // Cómo se cita ----------------------------------------------------------------------------------
@@ -397,28 +437,58 @@ function seal_(said) {
 
 // Escribir --------------------------------------------------------------------------------------
 
-const PLAIN = { color: '#000000', bold: false, italic: false };
+const textOf_ = (pieces) => pieces.map(({ text }) => text).join('');
 
-/** Cómo se ve el texto en ese punto. */
-function look_(text, offset) {
+/**
+ * Cómo se ve un párrafo en ese punto. Si está vacío no se dice cuál: es como se vería lo que se
+ * escribiera. La letra y el tamaño que salen `null` los pone el estilo.
+ */
+function look_(paragraph, ...offset) {
+  const text = paragraph.editAsText();
   return {
-    font: text.getFontFamily(offset),
-    size: text.getFontSize(offset),
-    color: text.getForegroundColor(offset) || PLAIN.color,
-    bold: Boolean(text.isBold(offset)),
-    italic: Boolean(text.isItalic(offset)),
+    font: text.getFontFamily(...offset),
+    size: text.getFontSize(...offset),
+    color: text.getForegroundColor(...offset) || styleColor_(paragraph),
+    bold: Boolean(text.isBold(...offset)),
+    italic: Boolean(text.isItalic(...offset)),
   };
 }
 
-/** Escribe unos trozos en un párrafo, cada uno con su enlace. */
-function write_(paragraph, offset, pieces, look) {
-  const written = pieces.map(({ text }) => text).join('');
+/** Cómo se tiene que ver una cita que se ponga en ese punto: como lo que tiene delante. */
+function lookBeside_(paragraph, offset) {
   const text = paragraph.editAsText();
-  if (offset < text.getText().length) text.insertText(offset, written);
-  else paragraph.appendText(written);
-  format_(paragraph, offset, pieces, look);
+  const beside = text.getText() ? [Math.max(offset - 1, 0)] : [];
+  const look = look_(paragraph, ...beside);
+  // El azul de un enlace no es el color del texto. El de otra cita, sí.
+  const url = text.getLinkUrl(...beside);
+  const color = url && !MARK.test(url) ? styleColor_(paragraph) : look.color;
+  return { ...look, color, bold: false, italic: false };
 }
 
+/**
+ * El color del texto que no tiene uno propio. Los enlaces sí lo tienen, y con `null` no vuelven a
+ * este: se verían de cualquiera.
+ */
+function styleColor_(paragraph) {
+  const style = DocumentApp.getActiveDocument().getBody().getHeadingAttributes(paragraph.getHeading());
+  return style[DocumentApp.Attribute.FOREGROUND_COLOR] || '#000000';
+}
+
+/**
+ * El sitio que hay justo detrás de una letra. Si la sigue una nota al pie o una imagen, Google da
+ * el que está detrás de la nota: hay que volver atrás.
+ */
+function behind_(paragraph, offset) {
+  const document = DocumentApp.getActiveDocument();
+  const { TEXT } = DocumentApp.ElementType;
+  const place = document.newPosition(paragraph.editAsText(), offset);
+  if (place.getElement().getType() === TEXT) return place;
+  let children = place.getOffset();
+  while (children > 1 && paragraph.getChild(children - 1).getType() !== TEXT) children--;
+  return document.newPosition(paragraph, children);
+}
+
+/** Da a unos trozos ya escritos su enlace y su aspecto. */
 function format_(paragraph, offset, pieces, look) {
   const text = paragraph.editAsText();
   const placed = [];
@@ -426,14 +496,17 @@ function format_(paragraph, offset, pieces, look) {
   for (const piece of pieces.filter((piece) => piece.text)) {
     const end = start + piece.text.length - 1;
     placed.push({ ...piece, start, end });
-    // Lo que se escribe junto a un enlace puede quedarse con él.
-    if (piece.link || text.getLinkUrl(start)) text.setLinkUrl(start, end, piece.link || null);
     start = end + 1;
   }
-  // Un enlace se pone azul y subrayado; aquí tiene que verse como el resto del texto.
   const end = start - 1;
+  // Lo que se escribe junto a un enlace, o entre sus letras, puede quedarse con él.
+  text.setLinkUrl(offset, end, null);
+  placed.filter(({ link }) => link).forEach((piece) => text.setLinkUrl(piece.start, piece.end, piece.link));
+  // Un enlace se pone azul y subrayado; aquí tiene que verse como el resto del texto. Y detrás de
+  // un «CO₂» no va como subíndice.
   text.setForegroundColor(offset, end, look.color);
   text.setUnderline(offset, end, false);
+  text.setTextAlignment(offset, end, DocumentApp.TextAlignment.NORMAL);
   text.setBold(offset, end, look.bold);
   text.setItalic(offset, end, look.italic);
   if (look.font) text.setFontFamily(offset, end, look.font);
@@ -442,14 +515,60 @@ function format_(paragraph, offset, pieces, look) {
 }
 
 /** Cambia una cita ya puesta, si dice otra cosa. */
-function rewrite_({ paragraph, start, end, content, links }, pieces) {
-  const same = content === pieces.map(({ text }) => text).join('')
-    && links.join(' ') === pieces.map(({ link }) => link).join(' ');
-  if (same) return;
+function rewrite_({ paragraph, start, content, links }, pieces) {
+  const written = textOf_(pieces);
+  if (content === written && links.join(' ') === pieces.map(({ link }) => link).join(' ')) return;
+  const look = look_(paragraph, start);
+  replace_(paragraph, start, content, written);
+  format_(paragraph, start, pieces, look);
+}
+
+/**
+ * Cambia un texto por otro, y solo escribe de la primera letra distinta a la última, y la que tienen
+ * delante: lo demás conserva sus comentarios y sus notas. Lo nuevo va siempre dentro de lo viejo. En
+ * el borde, si hay al lado una nota al pie o una imagen, caería al otro lado.
+ */
+function replace_(paragraph, start, said, written) {
+  if (said === written) return;
+  // Por letras enteras: Google estropea un emoji si se parte en dos.
+  const before = [...said];
+  const after = [...written];
+  const room = Math.min(before.length, after.length);
+  let same = 0;
+  while (same < room && before[same] === after[same]) same++;
+  let tail = 0;
+  while (tail < room - Math.max(same, 1) && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+
+  // Se escribe delante de una letra vieja, que se borra después: lo que la seguía sigue detrás.
+  const from = same > 1 ? same - 1 : same;
+  const at = Math.max(from, 1);
+  const size = (letters) => letters.join('').length;
+  const inside = start + size(before.slice(0, at));
+  const added = after.slice(from, after.length - tail).join('');
+  if (added) paragraph.editAsText().insertText(inside, added);
+  const left = inside + added.length;
+  erase_(paragraph, left, left + size(before.slice(at, before.length - tail)));
+  erase_(paragraph, start + size(before.slice(0, from)), inside);
+}
+
+/** Quita el enlace a lo que se tecleó detrás de una cita, y lo deja con el aspecto que tenía. */
+function release_({ paragraph, end, linked }) {
+  if (end === linked) return;
   const text = paragraph.editAsText();
-  // Lo nuevo se escribe antes de quitar lo viejo: así el párrafo nunca se queda vacío.
-  write_(paragraph, end, pieces, look_(text, start));
-  paragraph.editAsText().deleteText(start, end - 1);
+  const starts = [end, ...text.getTextAttributeIndices().filter((start) => end < start && start < linked)];
+  const looks = starts.map((start) => ({ start, color: look_(paragraph, start).color, underline: Boolean(text.isUnderline(start)) }));
+  text.setLinkUrl(end, linked - 1, null);
+  looks.forEach(({ start, color, underline }, i) => {
+    const last = (starts[i + 1] || linked) - 1;
+    text.setForegroundColor(start, last, color).setUnderline(start, last, underline);
+  });
+}
+
+/** Quita unas letras y nada más. De un tirón se iría también la nota al pie que tengan en medio. */
+function erase_(paragraph, start, end) {
+  const text = paragraph.editAsText();
+  const step = paragraph.getNumChildren() > 1 ? 1 : end - start;
+  for (let last = end; last > start; last -= step) text.deleteText(last - step, last - 1);
 }
 
 /**
@@ -458,27 +577,39 @@ function rewrite_({ paragraph, start, end, content, links }, pieces) {
  */
 function writeBibliography_(entries, old, { heading, model, keeps }) {
   const own = entries.map((entry) => old.findIndex(({ work }) => work === entry.work));
+  const still = inOrder_(own.filter((place) => place >= 0));
   let last = null;
-  let reached = -1;
   entries.forEach((entry, i) => {
     const mine = old[own[i]];
     let paragraph = mine && mine.paragraph;
     let twin = paragraph;
-    if (own[i] > reached) {
-      reached = own[i];
-    } else {
+    if (!still.has(own[i])) {
       // Es nueva, o cambió de sitio. Se copia de otra, para que quede con su mismo aspecto.
       twin = twin || last || (old.length ? old[0].paragraph : null);
-      paragraph = twin ? place_(twin.copy(), last, old.length ? old[0].paragraph : null) : first_(heading, model);
+      const copy = twin && (mine ? twin.copy() : twin.copy().clear());
+      paragraph = copy ? place_(copy, last, old.length ? old[0].paragraph : null) : first_(heading, model);
     }
     if (!mine || (!mine.edited && (mine.content !== entry.text || mine.url !== entry.mark))) {
-      fill_(paragraph, entry, twin ? look_(twin.editAsText(), 0) : look_(model.paragraph.editAsText(), model.start));
+      fill_(paragraph, entry, twin ? look_(twin, 0) : look_(model.paragraph, model.start));
     }
     if (mine && mine.paragraph !== paragraph) remove_(mine.paragraph);
     last = paragraph;
   });
   // Las que sobran se quitan al final: hasta entonces dicen dónde va la bibliografía.
   old.filter((reference, i) => !own.includes(i) && !keeps(reference)).forEach(({ paragraph }) => remove_(paragraph));
+}
+
+/**
+ * De unos números, los más que se pueda dejar quietos porque ya van en orden. Un párrafo que se
+ * mueve pierde lo que tenga sugerido: queda como aceptado.
+ */
+function inOrder_(numbers) {
+  const longest = (runs) => runs.reduce((best, run) => (run.length > best.length ? run : best), []);
+  const runs = [];
+  for (const number of numbers) {
+    runs.push([...longest(runs.filter((run) => run[run.length - 1] < number)), number]);
+  }
+  return new Set(longest(runs));
 }
 
 /** Una referencia, por trozos. El enlace del título dice de qué obra es. */
@@ -494,20 +625,40 @@ function entry_({ work, year }, edition) {
   return { work, text, mark, pieces };
 }
 
+/** Escribe una referencia en un párrafo. Lo que tenga además del texto se queda. */
 function fill_(paragraph, { text, pieces }, look) {
-  paragraph.setText(text);
+  const said = paragraph.editAsText().getText();
+  if (said) replace_(paragraph, 0, said, text);
+  else paragraph.insertText(0, text);
   format_(paragraph, 0, pieces, { ...look, bold: false, italic: false });
 }
 
-/** Pone un párrafo detrás de otro o, si no hay otro, delante del siguiente. */
-function place_(paragraph, previous, next = null) {
+/** Pone una copia de un párrafo detrás de otro o, si no hay otro, delante del siguiente. */
+function place_(copy, previous, next = null) {
   const container = (previous || next).getParent();
   const index = previous ? container.getChildIndex(previous) + 1 : container.getChildIndex(next);
-  const isItem = paragraph.getType() === DocumentApp.ElementType.LIST_ITEM;
+  const isItem = copy.getType() === DocumentApp.ElementType.LIST_ITEM;
+  cutBreak_(copy);
+  let paragraph;
   if (index < container.getNumChildren()) {
-    return isItem ? container.insertListItem(index, paragraph) : container.insertParagraph(index, paragraph);
+    paragraph = isItem ? container.insertListItem(index, copy) : container.insertParagraph(index, copy);
+  } else {
+    paragraph = isItem ? container.appendListItem(copy) : container.appendParagraph(copy);
   }
-  return isItem ? container.appendListItem(paragraph) : container.appendParagraph(paragraph);
+  if (previous && cutBreak_(previous)) paragraph.appendPageBreak();
+  return paragraph;
+}
+
+/**
+ * Quita el salto de página en que acabe un párrafo, y dice si lo había. Con Ctrl+Intro detrás de la
+ * bibliografía, Google lo guarda en la última referencia.
+ */
+function cutBreak_(paragraph) {
+  const children = paragraph.getNumChildren();
+  const last = children && paragraph.getChild(children - 1);
+  if (!last || last.getType() !== DocumentApp.ElementType.PAGE_BREAK) return false;
+  last.removeFromParent();
+  return true;
 }
 
 /** El primer párrafo de la bibliografía: bajo su título, o al final del documento con uno nuevo. */
@@ -518,8 +669,8 @@ function first_(heading, model) {
     title = DocumentApp.getActiveDocument().getBody().appendParagraph('Referencias');
     title.setHeading(ParagraphHeading.HEADING1);
   }
-  // Nace del párrafo de la primera cita, que se ve como el texto del documento. Uno nuevo se
-  // vería como el título que tiene delante.
+  // Nace del párrafo de la primera cita, que se ve como el texto del documento. Uno nuevo vendría
+  // con el interlineado de Google.
   const copy = (model.paragraph.getType() === ElementType.PARAGRAPH ? model.paragraph : title).copy();
   copy.clear();
   const paragraph = place_(copy, title);
@@ -532,10 +683,15 @@ function first_(heading, model) {
   return paragraph;
 }
 
+/** Quita un párrafo. Si acaba en un salto de página, se lo queda el de delante. */
 function remove_(paragraph) {
-  // El último párrafo de un documento no se puede quitar: se deja vacío.
-  if (paragraph.getNextSibling()) paragraph.removeFromParent();
+  const previous = paragraph.getPreviousSibling();
+  const heir = previous && isParagraph_(previous) ? previous : paragraph;
+  const broken = cutBreak_(paragraph);
+  // Se deja vacío si es el último del documento, que no se puede quitar, o si se queda con el salto.
+  if (paragraph.getNextSibling() && !(broken && heir === paragraph)) paragraph.removeFromParent();
   else paragraph.clear();
+  if (broken) heir.appendPageBreak();
 }
 
 // Lo que se ve en el panel ----------------------------------------------------------------------

@@ -200,6 +200,53 @@ fn a_citation_takes_a_page_or_joins_the_sentence() -> TestResult {
     Ok(())
 }
 
+/// La página puede acabar en un paréntesis, y con el de la cita hay dos seguidos.
+#[test]
+fn a_page_can_have_its_own_parentheses() -> TestResult {
+    let works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Luis Zea", 2021, "Zinc")?,
+    ];
+    for (page, narrative, expected) in [
+        ("cap. 2 (a)", false, "Uno (Paz, 2020, cap. 2 (a)) y (más)."),
+        ("cap. 2 (a)", true, "Uno Paz (2020, cap. 2 (a)) y (más)."),
+        ("a)", false, "Uno (Paz, 2020, a)) y (más)."),
+    ] {
+        for suggesting in [false, true] {
+            let docs = Docs::open(&["Uno|."], &works)?;
+            docs.cite_as("Agua", page, narrative)?;
+            docs.act(&format!(
+                "Docs.suggesting = {suggesting}; Docs.write(' y (más)')"
+            ))?;
+            assert_eq!(docs.update("apa7")?["notes"], json!([]), "{page}");
+            assert_eq!(docs.text()?[0], expected);
+            docs.update("apa7")?;
+            assert_eq!(docs.text()?[0], expected);
+        }
+    }
+    let docs = Docs::open(&["Uno|."], &works)?;
+    docs.cite_as("Agua", "cap. 2 (a)", false)?;
+    docs.cite("Zinc")?;
+    let together = "Uno (Paz, 2020, cap. 2 (a); Zea, 2021).";
+    assert_eq!(docs.text()?, [together]);
+    docs.update("apa7")?;
+    assert_eq!(docs.text()?[0], together);
+
+    // Corregida a mano, no se toca aunque la primera parte siga igual.
+    let docs = Docs::open(&["Uno|."], &works)?;
+    docs.cite_as("Agua", "cap. 2 (a)", false)?;
+    docs.act("Docs.type('(a)', ', p. 9')")?;
+    let corrected = "Uno (Paz, 2020, cap. 2 (a), p. 9).";
+    assert_eq!(docs.text()?, [corrected]);
+    let notes = &docs.update("apa7")?["notes"];
+    assert_eq!(
+        notes,
+        &json!(["1 cita corregida a mano: la dejé como está."])
+    );
+    assert_eq!(docs.text()?[0], corrected);
+    Ok(())
+}
+
 #[test]
 fn a_citation_looks_like_the_text_around_it() -> TestResult {
     let docs = Docs::open(&["Dice algo|"], &[book("Ana Paz", 2020, "Agua")?])?;
@@ -225,6 +272,222 @@ fn a_citation_looks_like_the_text_around_it() -> TestResult {
         links,
         json!([["algo", "https://ejemplo.pe"], ["(Paz, 2020)", search]])
     );
+
+    // Si el texto tiene un color propio, la cita lleva el mismo. Lo que no hereda es el subíndice.
+    let docs = Docs::open(&["Hay CO2|"], &[book("Ana Paz", 2020, "Agua")?])?;
+    docs.act(
+        "new Text(Docs.paragraphs()[0]).setForegroundColor(0, 6, '#333333')
+            .setTextAlignment(6, 6, DocumentApp.TextAlignment.SUBSCRIPT)",
+    )?;
+    docs.cite("Agua")?;
+    let last = docs.run("Docs.paragraphs()[0].letters.at(-1)")?;
+    assert_eq!(
+        (&last["color"], &last["script"]),
+        (&json!("#333333"), &json!("NORMAL"))
+    );
+
+    // En un párrafo vacío, como se vería lo que se escribiera a mano.
+    let docs = Docs::open(&["|"], &[book("Ana Paz", 2020, "Agua")?])?;
+    docs.act(
+        "Docs.paragraphs()[0].mark = { ...NO_LOOK, font: 'Garamond', size: 13, color: '#333333' }",
+    )?;
+    docs.cite("Agua")?;
+    let looks = "[...new Set(Docs.paragraphs()[0].letters.map(({ font, size, color }) => `${font} ${size} ${color}`))]";
+    assert_eq!(docs.run(looks)?, json!(["Garamond 13 #333333"]));
+    // Y junto a otra cita, lo mismo que ella.
+    docs.cite_as("Agua", "", true)?;
+    assert_eq!(docs.text()?, ["(Paz, 2020) Paz (2020)"]);
+    assert_eq!(docs.run(looks)?, json!(["Garamond 13 #333333"]));
+    Ok(())
+}
+
+/// Hay plantillas con el texto en gris: el color no está en las letras, sino en el estilo.
+#[test]
+fn citations_and_references_take_the_colour_of_the_style() -> TestResult {
+    let works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Luis Paz", 2021, "Zinc")?,
+    ];
+    let docs = Docs::open(&["Uno ① y dos ②."], &works)?;
+    docs.act("Docs.styles = { NORMAL: '#666666' }")?;
+    docs.cite_all(&[("①", "Agua")])?;
+    // Al borrarle el formato, a la cita no le queda ningún color.
+    docs.act("for (const letter of Docs.paragraphs()[0].letters) letter.color = null")?;
+    docs.cite_all(&[("②", "Zinc")])?;
+    docs.update("apa7")?;
+    let expected = [
+        "Uno (A. Paz, 2020) y dos (L. Paz, 2021).",
+        "# Referencias",
+        "Paz, A. (2020). *Agua*.",
+        "Paz, L. (2021). *Zinc*.",
+    ];
+    assert_eq!(docs.text()?, expected);
+    let colours = docs.run(
+        "Docs.paragraphs().map(({ letters }) => letters.filter(({ color }) => color === '#666666').length)",
+    )?;
+    // Las dos citas y las dos referencias, enteras.
+    assert_eq!(colours, json!([28, 0, 21, 21]));
+    Ok(())
+}
+
+/// En Google Docs, lo que se escribe entre una letra y una nota al pie cae detrás de la nota. Con
+/// las imágenes pasa lo mismo.
+#[test]
+fn a_footnote_mark_stays_on_its_side_of_the_citation() -> TestResult {
+    let works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Luis Paz", 2021, "Zinc")?,
+    ];
+    for (before, cited, updated) in [
+        (
+            "Uno|¹. Dos",
+            "Uno (Paz, 2020)¹. Dos",
+            "Uno (A. Paz, 2020)¹. Dos",
+        ),
+        (
+            "Uno¹|. Dos",
+            "Uno¹ (Paz, 2020). Dos",
+            "Uno¹ (A. Paz, 2020). Dos",
+        ),
+        ("Uno|¹", "Uno (Paz, 2020)¹", "Uno (A. Paz, 2020)¹"),
+        ("Uno¹|", "Uno¹ (Paz, 2020)", "Uno¹ (A. Paz, 2020)"),
+        ("¹|", "¹(Paz, 2020)", "¹(A. Paz, 2020)"),
+    ] {
+        let docs = Docs::open(&[before, "Otra ●"], &works)?;
+        docs.cite("Agua")?;
+        assert_eq!(docs.text()?[0], cited, "{before}");
+        // Al citar a otra persona que se apellida igual, cambia lo que dice.
+        docs.cite_all(&[("●", "Zinc")])?;
+        docs.update("apa7")?;
+        assert_eq!(docs.text()?[0], updated, "{before}");
+        assert_eq!(docs.run("blue()")?, "");
+    }
+
+    // La que alguien puso dentro de la cita sigue donde estaba.
+    for (at, cited, updated, renamed) in [
+        (
+            5,
+            "Uno (¹Paz, 2020).",
+            "Uno (¹A. Paz, 2020).",
+            "Uno (¹Pazos, 2020).",
+        ),
+        (
+            8,
+            "Uno (Paz¹, 2020).",
+            "Uno (A. Paz¹, 2020).",
+            "Uno (Pazos¹, 2020).",
+        ),
+        (
+            14,
+            "Uno (Paz, 2020¹).",
+            "Uno (A. Paz, 2020¹).",
+            "Uno (Pazos, 2020¹).",
+        ),
+    ] {
+        let docs = Docs::open(&["Uno |.", "Otra ●"], &works)?;
+        docs.cite("Agua")?;
+        docs.act(&format!(
+            "Docs.paragraphs()[0].letters.splice({at}, 0, {{ object: '¹' }})"
+        ))?;
+        assert_eq!(docs.text()?[0], cited);
+        docs.cite_all(&[("●", "Zinc")])?;
+        docs.update("apa7")?;
+        assert_eq!(docs.text()?[0], updated);
+        docs.bring(&[book("Ana Pazos", 2020, "Agua")?, works[1].clone()])?;
+        docs.update("apa7")?;
+        assert_eq!(docs.text()?[0], renamed);
+    }
+
+    // Junto a una cita corregida a mano se escribe detrás, y también antes de la nota.
+    let docs = Docs::open(&["Uno |¹."], &works)?;
+    docs.cite("Agua")?;
+    docs.act("Docs.type('(', 'véase ')")?;
+    docs.cite("Zinc")?;
+    assert_eq!(docs.text()?, ["Uno (véase Paz, 2020) (Paz, 2021)¹."]);
+    Ok(())
+}
+
+/// Después de citar se sigue escribiendo, sin tener que volver a poner el cursor.
+#[test]
+fn the_cursor_is_left_behind_the_citation() -> TestResult {
+    let works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Luis Zea", 2021, "Zinc")?,
+    ];
+    for (before, narrative, after) in [
+        ("Falta agua|.", false, "Falta agua (Paz, 2020) y más."),
+        ("Falta |agua.", false, "Falta (Paz, 2020) y más agua."),
+        ("Falta agua|¹.", false, "Falta agua (Paz, 2020) y más¹."),
+        ("Falta agua¹|.", false, "Falta agua¹ (Paz, 2020) y más."),
+        ("Según |", true, "Según Paz (2020) y más"),
+        ("|", true, "Paz (2020) y más"),
+    ] {
+        let docs = Docs::open(&[before], &works)?;
+        docs.cite_as("Agua", "", narrative)?;
+        docs.act("Docs.write(' y más')")?;
+        assert_eq!(docs.text()?, [after], "{before}");
+        // Lo escrito no forma parte de la cita: no cuenta como corregirla.
+        assert_eq!(docs.update("apa7")?["notes"], json!([]));
+        assert_eq!(docs.text()?[0], after);
+    }
+    // Si comparte paréntesis con otra, detrás del que cierra.
+    let docs = Docs::open(&["Hay más|."], &works)?;
+    docs.cite("Zinc")?;
+    docs.cite("Agua")?;
+    docs.act("Docs.write(' y más')")?;
+    assert_eq!(docs.text()?, ["Hay más (Zea, 2021; Paz, 2020) y más."]);
+    Ok(())
+}
+
+/// En el modo Sugerencias, lo que se teclea detrás de una cita se queda con su enlace.
+#[test]
+fn what_is_suggested_behind_a_citation_is_not_part_of_it() -> TestResult {
+    let works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Luis Paz", 2021, "Zinc")?,
+        book("Eva Rey", 2000, "Oro")?,
+    ];
+    let docs = Docs::open(&["Uno|.", "Otra ●"], &works)?;
+    docs.act("Docs.suggesting = true")?;
+    docs.cite("Agua")?;
+    docs.act("Docs.write(', y (dos)')")?;
+    docs.cite("Oro")?;
+    docs.cite("Agua")?;
+    docs.act(
+        "Docs.write(', y tres')
+        Docs.paragraphs()[0].letters.at(-3).color = '#ff0000'
+        Docs.paragraphs()[0].letters.at(-3).underline = true",
+    )?;
+    let suggested = "Uno (Paz, 2020), y (dos) (Rey, 2000; Paz, 2020), y tres.";
+    assert_eq!(docs.text()?[0], suggested);
+    docs.cite_all(&[("●", "Zinc")])?;
+
+    assert_eq!(docs.update("apa7")?["notes"], json!([]));
+    let updated = "Uno (A. Paz, 2020), y (dos) (A. Paz, 2020; Rey, 2000), y tres.";
+    assert_eq!(docs.text()?[0], updated);
+    // Se queda con su aspecto, pero ya no lleva a la obra.
+    assert_eq!(docs.run("blue()")?, "e");
+    let linked = docs.run("links(Docs.paragraphs()[0]).map(([text]) => text)")?;
+    assert_eq!(
+        linked,
+        json!(["(A. Paz, 2020)", "(A. Paz, 2020", "; Rey, 2000)"])
+    );
+
+    // Entre dos citas de la misma obra, lo tecleado las une en un solo enlace.
+    let docs = Docs::open(&["Uno|.", "Otra ●"], &works)?;
+    docs.act("Docs.suggesting = true")?;
+    docs.cite("Agua")?;
+    docs.act("Docs.write(' y, más allá, ')")?;
+    docs.cite("Agua")?;
+    docs.act("Docs.write(' y tres')")?;
+    docs.cite_all(&[("●", "Zinc")])?;
+    assert_eq!(docs.update("apa7")?["notes"], json!([]));
+    assert_eq!(
+        docs.text()?[0],
+        "Uno (A. Paz, 2020) y, más allá, (A. Paz, 2020) y tres."
+    );
+    let linked = docs.run("links(Docs.paragraphs()[0]).map(([text]) => text)")?;
+    assert_eq!(linked, json!(["(A. Paz, 2020)", "(A. Paz, 2020)"]));
     Ok(())
 }
 
@@ -276,6 +539,40 @@ fn neighbouring_citations_share_the_parentheses() -> TestResult {
     Ok(())
 }
 
+/// Quien duda de si salió, vuelve a pulsar. La que ya está en el paréntesis no se repite.
+#[test]
+fn a_citation_is_not_put_twice() -> TestResult {
+    let works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Luis Zea", 2021, "Zinc")?,
+    ];
+    let docs = Docs::open(&["Uno|."], &works)?;
+    for title in ["Agua", "Agua", "Zinc", "Agua"] {
+        assert!(docs.cite(title)?["citation"].is_string());
+    }
+    let together = "Uno (Paz, 2020; Zea, 2021).";
+    assert_eq!(docs.text()?, [together]);
+    assert_eq!(docs.update("apa7")?["notes"], json!([]));
+    assert_eq!(docs.text()?[0], together);
+    // De otra página, sí; y se sigue escribiendo detrás.
+    docs.cite_as("Agua", "4", false)?;
+    docs.cite_as("Agua", "4", false)?;
+    docs.act("Docs.write(' y')")?;
+    // La que va en la frase, tampoco. Entre paréntesis y en la frase son dos distintas.
+    for _ in 0..2 {
+        let answer = docs.cite_as("Zinc", "", true)?;
+        assert_eq!(answer["citation"], "Zea (2021)");
+    }
+    docs.act("Docs.write(' más')")?;
+    docs.cite_as("Agua", "", true)?;
+    docs.cite("Agua")?;
+    assert_eq!(
+        docs.text()?[0],
+        "Uno (Paz, 2020; Zea, 2021; Paz, 2020, p. 4) y Zea (2021) más Paz (2020) (Paz, 2020)."
+    );
+    Ok(())
+}
+
 #[test]
 fn without_a_cursor_it_says_what_to_do() -> TestResult {
     let docs = Docs::open(&["Sin cursor."], &[book("Ana Paz", 2020, "Agua")?])?;
@@ -285,6 +582,18 @@ fn without_a_cursor_it_says_what_to_do() -> TestResult {
     let unknown = docs.run("insertCitation('0', '', false)")?;
     assert!(unknown["problem"].is_string(), "{unknown}");
     assert_eq!(docs.text()?, ["Sin cursor."]);
+    Ok(())
+}
+
+/// Dentro de una ecuación hay cursor, pero no escribe.
+#[test]
+fn where_google_does_not_write_it_says_what_to_do() -> TestResult {
+    let docs = Docs::open(&["Sea x|."], &[book("Ana Paz", 2020, "Agua")?])?;
+    docs.act("Docs.cursor.insertText = () => null; Docs.freeze()")?;
+    let answer = docs.cite("Agua")?;
+    let problem = answer["problem"].as_str().unwrap_or_default();
+    assert!(problem.starts_with("Ahí Google no deja"), "{problem}");
+    assert_eq!(docs.text()?, ["Sea x."]);
     Ok(())
 }
 
@@ -501,6 +810,148 @@ fn the_bibliography_can_be_a_list() -> TestResult {
         "- Zea, L. (2021). *Zinc*.",
     ];
     assert_eq!(docs.text()?[2..], expected);
+    Ok(())
+}
+
+/// Los anexos empiezan en otra página. Google guarda ese salto, «⇟», en la última referencia.
+#[test]
+fn what_follows_the_bibliography_stays_on_its_page() -> TestResult {
+    let mut works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Luis Zea", 2021, "Zinc")?,
+        book("Eva Rey", 2000, "Oro")?,
+    ];
+    let lines = ["Uno ①.", "Dos ②.", "Tres ③.", "Referencias", "Anexos"];
+    let docs = Docs::open(&lines, &works)?;
+    docs.cite_all(&[("①", "Oro")])?;
+    docs.update("apa7")?;
+    docs.act("Docs.paragraphs()[4].appendPageBreak()")?;
+    let updated = || Ok::<_, Box<dyn Error>>(docs.update("apa7").and(docs.text())?.split_off(3));
+    let [paz, rey, zea] = [
+        "Paz, A. (2020). *Agua*.",
+        "Rey, E. (2000). *Oro*.",
+        "Zea, L. (2021). *Zinc*.",
+    ];
+    let paged = |last: &str| format!("{last}⇟");
+    // Una nueva al final, y otra al principio.
+    docs.cite_all(&[("②", "Zinc")])?;
+    assert_eq!(updated()?, ["Referencias", rey, &paged(zea), "Anexos"]);
+    docs.cite_all(&[("③", "Agua")])?;
+    assert_eq!(updated()?, ["Referencias", paz, rey, &paged(zea), "Anexos"]);
+    // Cambia la última.
+    works[1] = book("Luis Zea", 2021, "Zinc y oro")?;
+    docs.bring(&works)?;
+    let zea = "Zea, L. (2021). *Zinc y oro*.";
+    assert_eq!(updated()?, ["Referencias", paz, rey, &paged(zea), "Anexos"]);
+    // Pasa a ser la primera.
+    works[1] = book("Luis Abad", 2021, "Zinc")?;
+    docs.bring(&works)?;
+    let abad = "Abad, L. (2021). *Zinc*.";
+    assert_eq!(
+        updated()?,
+        ["Referencias", abad, paz, &paged(rey), "Anexos"]
+    );
+    // Se quitan una a una, y se vuelve a citar.
+    docs.act("Docs.paragraphs()[0].setText('Uno |.')")?;
+    assert_eq!(updated()?, ["Referencias", abad, &paged(paz), "Anexos"]);
+    docs.act("for (const i of [1, 2]) Docs.paragraphs()[i].setText('Nada.')")?;
+    assert_eq!(updated()?, ["Referencias⇟", "Anexos"]);
+    docs.act("Docs.click('|')")?;
+    docs.cite("Oro")?;
+    assert_eq!(updated()?, ["Referencias", &paged(rey), "Anexos"]);
+    // Detrás de una tabla no hay párrafo que se quede con el salto: su línea sigue, vacía.
+    docs.act("Docs.tabs[0].body.adopt(table(row(cell(p('Tabla')))), 4)")?;
+    docs.act("Docs.paragraphs()[0].setText('Nada.')")?;
+    assert_eq!(updated()?, ["Referencias", "Tabla", "⇟", "Anexos"]);
+    docs.act("Docs.freeze()")?;
+    updated()?;
+    Ok(())
+}
+
+/// Quien asesora comenta una cita o una referencia, enteras o en parte, o sugiere un cambio. Al
+/// corregirlas en Kento solo se escriben las letras que hacen falta, y todo eso sigue ahí.
+#[test]
+fn comments_and_suggestions_stay_where_they_are() -> TestResult {
+    let mut works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Eva Rey", 2000, "Oro")?,
+        book("Luis Zea", 2021, "Zinc 🌊")?,
+    ];
+    let lines = ["Uno ① y dos ②.", "Tres ③.", "Referencias", "Anexos"];
+    let docs = Docs::open(&lines, &works)?;
+    docs.cite_all(&[("①", "Agua"), ("②", "Oro"), ("③", "Zinc 🌊")])?;
+    docs.update("apa7")?;
+    for text in ["Paz", "2020", "Agua", "2000", "Zea, L. (2021). Zinc 🌊."] {
+        docs.act(&format!("Docs.comment({})", Value::from(text)))?;
+    }
+    works[0] = book("Ana Pazos", 2020, "Agua")?;
+    works[1] = book("Eva Rey; Ivo Sol", 2000, "Oro")?;
+    works[2] = book("Luis Zea", 2021, "Zinc 🌋")?;
+    docs.bring(&works)?;
+    docs.update("apa7")?;
+    let [pazos, rey] = [
+        "Pazos, A. (2020). *Agua*.",
+        "Rey, E., y Sol, I. (2000). *Oro*.",
+    ];
+    let expected = [
+        "Uno (Pazos, 2020) y dos (Rey y Sol, 2000).",
+        "Tres (Zea, 2021).",
+        "Referencias",
+        pazos,
+        rey,
+        "Zea, L. (2021). *Zinc 🌋*.",
+        "Anexos",
+    ];
+    assert_eq!(docs.text()?, expected);
+    let commented = json!([
+        "Pazos20202000",
+        "",
+        "",
+        "Pazos2020Agua",
+        "2000",
+        "Zea, L. (2021). Zinc 🌋.",
+        "",
+    ]);
+    assert_eq!(docs.run("Docs.marked('comment')")?, commented);
+
+    // La última pasa a ser la primera, con su comentario. Las demás no se mueven: perderían lo que
+    // tengan sugerido.
+    docs.act("Docs.suggesting = true; Docs.type('Sol, I.', ' (ed.)')")?;
+    works[2] = book("Luis Abad", 2021, "Zinc")?;
+    docs.bring(&works)?;
+    docs.update("apa7")?;
+    let abad = "Abad, L. (2021). *Zinc*.";
+    let rey = "Rey, E., y Sol, I. (ed.) (2000). *Oro*.";
+    assert_eq!(docs.text()?[3..], [abad, pazos, rey, "Anexos"]);
+    let marked = |key: &str| docs.run(&format!("Docs.marked('{key}').slice(3)"));
+    let commented = json!(["Abad, L. (2021). Zinc.", "Pazos2020Agua", "2000", ""]);
+    assert_eq!(marked("comment")?, commented);
+    assert_eq!(marked("suggested")?, json!(["", "", " (ed.)", ""]));
+    Ok(())
+}
+
+/// Una referencia puede llevar una nota al pie: es suya, y va con ella si cambia de sitio.
+#[test]
+fn a_reference_keeps_its_footnote() -> TestResult {
+    let mut works = [
+        book("Ana Paz", 2020, "Agua")?,
+        book("Luis Zea", 2021, "Zinc")?,
+        book("Eva Rey", 2000, "Oro")?,
+    ];
+    let docs = Docs::open(&["Uno ①, dos ② y tres ③."], &works)?;
+    docs.cite_all(&[("①", "Agua"), ("②", "Zinc")])?;
+    docs.update("apa7")?;
+    docs.act("Docs.paragraphs()[2].letters.push({ object: '¹' })")?;
+    // La nueva se copia de ella, pero sin la nota.
+    docs.cite_all(&[("③", "Oro")])?;
+    docs.update("apa7")?;
+    let [rey, zea] = ["Rey, E. (2000). *Oro*.", "Zea, L. (2021). *Zinc*."];
+    assert_eq!(docs.text()?[2..], ["Paz, A. (2020). *Agua*.¹", rey, zea]);
+
+    works[0] = book("Ana Zuta", 2022, "Agua")?;
+    docs.bring(&works)?;
+    docs.update("apa7")?;
+    assert_eq!(docs.text()?[2..], [rey, zea, "Zuta, A. (2022). *Agua*.¹"]);
     Ok(())
 }
 
@@ -818,6 +1269,17 @@ fn corrections_in_kento_reach_the_document() -> TestResult {
         links[1],
         json!(["(Zea, 2021)", "https://doi.org/10.1234/zinc"])
     );
+    // Lo que era el título pasa a ser parte de la revista, y ya no enlaza con la obra.
+    works[2] = ItemData {
+        container_title: Some("Gaceta del Oro".to_owned()),
+        ..book("Eva Rey", 2000, "Plata")?
+    };
+    works[2].item_type = ItemType::Article;
+    docs.bring(&works)?;
+    docs.update("apa7")?;
+    assert_eq!(docs.text()?[2], "Rey, E. (2000). Plata. *Gaceta del Oro*.");
+    let links = docs.run("links(Docs.paragraphs()[2]).map(([text]) => text)")?;
+    assert_eq!(links, json!(["Plata"]));
     Ok(())
 }
 
@@ -915,7 +1377,7 @@ fn citations_are_found_all_over_the_document() -> TestResult {
         const note = new Footnote([p('En la nota ④')]);
         Docs.open(
             new Tab(
-                [contents(p('Referencias')), new ListItem('Uno ①'), table(row(cell(p('')), cell(p('Celda ③')), cell(p('Referencias')))), image],
+                [new ListItem('Uno ①'), contents(p('Referencias')), table(row(cell(p('')), cell(p('Celda ③')), cell(p('Referencias')))), image],
                 [note],
                 [new Tab([p('Otra pestaña ⑤')])],
             ),
@@ -933,9 +1395,9 @@ fn citations_are_found_all_over_the_document() -> TestResult {
     ])?;
     docs.update("apa6")?;
     let expected = [
+        "- Uno (Paz, Zea y Rey, 2020)",
         // Lo que dice el índice no es el título de la bibliografía.
         "Referencias",
-        "- Uno (Paz, Zea y Rey, 2020)",
         "",
         "Celda (Zea, 2021)",
         "Referencias",
@@ -1075,6 +1537,17 @@ fn touching_a_citation_is_not_correcting_it() -> TestResult {
     let answer = docs.update("apa7")?;
     assert_eq!(docs.text()?[0], "Uno (**Paz**, 2020).");
     assert_eq!(answer["notes"], json!([]));
+
+    // Copiada y pegada a su lado: las dos llevan el mismo enlace.
+    let docs = Docs::open(&["Uno |."], &works)?;
+    docs.cite("Agua")?;
+    docs.act(
+        "const { letters } = Docs.paragraphs()[0];
+        letters.splice(15, 0, ...letters.slice(4, 15).map((letter) => ({ ...letter })))",
+    )?;
+    assert_eq!(docs.text()?, ["Uno (Paz, 2020)(Paz, 2020)."]);
+    assert_eq!(docs.update("apa7")?["notes"], json!([]));
+    assert_eq!(docs.text()?[0], "Uno (Paz, 2020).");
 
     // El paréntesis que cierra, borrado al citar otra detrás.
     let docs = Docs::open(&["Uno |."], &works)?;

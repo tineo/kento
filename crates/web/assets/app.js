@@ -643,15 +643,16 @@ async function openDocs() {
     step("Pon el panel en tu documento", "Una vez por documento",
       h("ol", null,
         h("li", null, copyButton("Copiar el código", () => [panel.code], true)),
-        h("li", null, "En tu documento, abre ", h("b", null, "Extensiones → Apps Script"), ". Borra lo que salga, pega el código y guarda con ⌘S o Ctrl+S."),
-        h("li", null, "Vuelve al documento y recarga la página. Junto a «Ayuda» aparece el menú ", h("b", null, "Kento"), ": elige ", h("b", null, "Abrir el panel"), ". La primera vez, Google te pide permiso, y es solo para ese documento."))),
+        h("li", null, "En tu documento, abre ", h("b", null, "Extensiones → Apps Script"), ". Borra lo que salga, pega el código y guarda con ⌘S o Ctrl+S. En un archivo de Word no se puede: guárdalo antes como documento de Google."),
+        h("li", null, "Vuelve al documento y recarga la página. Junto a «Ayuda» aparece el menú ", h("b", null, "Kento"), ": elige ", h("b", null, "Abrir el panel"), ". La primera vez, Google te pide permiso, y es solo para ese documento.")),
+      h("p", { className: "hint" }, "Si ya tenía el panel, haz lo mismo para ponerlo al día. Tus obras y tus citas se quedan.")),
     step("Lleva tus obras al panel", "Cada vez que añadas o corrijas alguna",
       total === 0
         ? h("p", null, "Todavía no tienes ninguna. Añade primero algún PDF.")
         : h("ol", null,
             h("li", null, copyButton(total === 1 ? "Copiar mi obra" : `Copiar mis ${total.toLocaleString("es")} obras`, () => [panel.works], true),
               ready > 0 && ready < total && copyButton(`Copiar solo las confirmadas (${ready.toLocaleString("es")})`, () => [JSON.stringify(confirmed)])),
-            h("li", null, "Pégalas en el panel. Si ya tenía otras, pulsa antes ", h("b", null, "Traer obras"), "."))),
+            h("li", null, "Haz clic en el panel y pégalas con ⌘V o Ctrl+V."))),
     h("p", { className: "hint" }, "¿Algo no sale? ",
       h("a", { href: "https://github.com/tineo/kento/blob/main/docs/google-docs.md", target: "_blank", rel: "noreferrer" }, "Paso a paso y problemas frecuentes")));
 }
