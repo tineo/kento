@@ -1,12 +1,12 @@
 // La ventana que abre el panel de Google Docs para llevarse las obras.
 //
 // La puede abrir cualquier web. Las obras van cifradas y solo las entiende un panel de esta
-// biblioteca, pero su código lo ve todo el que edita el documento. Por eso no salen hasta que lo
-// pulsa quien está delante, y hasta entonces a quien la abrió no se le dice nada.
+// biblioteca, pero su código lo ve todo el que puede abrir el documento. Por eso no salen hasta que
+// lo pulsa quien está delante, y hasta entonces a quien la abrió no se le dice nada.
 
 /**
- * Cuánto tiene que llevar delante la ventana para que valga un clic, en milisegundos. Podría haberse
- * abierto justo debajo del ratón, en mitad de un doble clic.
+ * Cuánto tiene que llevar delante la ventana, sin que se pulse nada, para que valga un clic. Son
+ * milisegundos. Podría haberse abierto justo debajo del ratón, en mitad de un doble clic o de un juego.
  */
 const PAUSE = 700;
 
@@ -48,15 +48,16 @@ function ask(works) {
   $("explanation").hidden = true;
   $("question").hidden = false;
   addEventListener("focus", pause);
+  for (const press of ["pointerdown", "keydown"]) addEventListener(press, () => { if (answers.disabled) pause(); });
   pause();
 }
 
 async function start() {
   if (!opener) return explain("Esta ventana la abre el panel", "En tu documento de Google, abre el panel de Kento y pulsa «Traer de Kento».");
-  const response = await fetch(`/google-docs/works${location.search}`).catch(() => null);
+  const response = await fetch("/google-docs/works").catch(() => null);
   const works = await response?.json().catch(() => null);
   if (!works) return explain("Kento se ha cerrado", "Ejecuta «kento ui» en la terminal y vuelve a pulsar «Traer de Kento».");
-  if (works.error) return explain("Kento no pudo leer tus obras", `Contestó: «${works.error}».`);
+  if (works.error) return explain("Kento no pudo leer tus obras", "Al abrir la biblioteca en Kento verás por qué.");
   ask(works);
 }
 

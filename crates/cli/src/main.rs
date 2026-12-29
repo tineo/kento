@@ -94,12 +94,12 @@ fn ui(root: &Path, port: u16, browser: Option<OsString>, out: &mut dyn Write) ->
     )?;
     writeln!(
         out,
-        "Kento se abre en el navegador. Si no se abre solo, ve a esta dirección, que vale una\n\
-         sola vez:\n\n{}\n\nPara cerrarlo, pulsa Ctrl-C.",
+        "Kento se abre en el navegador. Si no se abre solo, o si cierras la pestaña, ve a esta\n\
+         dirección:\n\n{}\n\nPara cerrarlo, pulsa Ctrl-C.",
         server.url()
     )?;
     out.flush()?;
-    outside::browse(server.url(), browser);
+    outside::browse(&server.entry_url(), browser);
     Ok(server.run()?)
 }
 

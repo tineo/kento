@@ -2,10 +2,11 @@
 // se dicen. Las páginas y las obras se las pide a un Kento de verdad.
 //
 // Como en uno de verdad, un mensaje solo llega a la web para la que se mandó, y no se puede pulsar
-// lo que está oculto o desactivado. El reloj se adelanta a mano.
+// lo que está oculto o desactivado. El reloj se adelanta a mano. Que Google deja al panel abrir la
+// ventana, y que esta puede escribirle, se comprobó en un documento de verdad.
 
-/** Donde el panel busca a Kento. */
-const KENTO = 'http://127.0.0.1:5686';
+/** La web de una dirección: lo que va antes del camino. */
+const webOf = (address) => /^https?:\/\/[^/]+/.exec(address)[0];
 
 /** Las que no llevan nada dentro. */
 const EMPTY = ['base', 'input', 'link', 'meta'];
@@ -108,6 +109,8 @@ class Browser {
       },
       clearTimeout: (timer) => { this.timers = this.timers.filter((one) => one !== timer); },
     };
+    /** Lo que cada web ha dejado en el navegador, que contesta por ella aunque ya no haya nadie. */
+    this.workers = {};
     /** Todo lo que las dos ventanas se han dicho. */
     this.messages = [];
     /** Lo que ha llegado al documento. */
@@ -176,8 +179,16 @@ class Browser {
     for (const answer of this.pending.splice(0)) answer();
   }
 
-  /** Lo que contesta quien atiende en el puerto de Kento: el estado y el contenido. Sin nadie, cero. */
-  http(path) { return JSON.parse(kento(path)); }
+  /**
+   * Lo que contesta quien atiende en esa dirección: el estado y el contenido. Sin nadie, cero. `from`
+   * es de dónde viene la petición, como lo dicen los navegadores.
+   */
+  http(address, from) { return JSON.parse(kento(address, from)); }
+
+  load(address, from) {
+    const worker = this.workers[webOf(address)];
+    return worker ? worker() : this.http(address, from);
+  }
 
   /** Un mensaje llega un instante después, y solo si la página está en la web para la que es. */
   async send(page, web, data, target, event) {
@@ -189,10 +200,12 @@ class Browser {
   /** Abre una ventana. Quien la abrió, si fue alguien, recibe con qué manejarla. */
   open(address, opener = this.panel, web = this.origin) {
     if (this.blocked) return null;
-    this.address = address;
-    const [status, html] = this.http(address.slice(KENTO.length));
+    /** La web de la ventana que se abrió la última vez. */
+    this.site = webOf(address);
+    const origin = this.site;
+    const [status, html] = this.load(address, 'cross-site');
     const page = read(status ? html : '');
-    const back = opener && { postMessage: (data, target) => this.send(opener, web, data, target, { origin: KENTO, source: handle }) };
+    const back = opener && { postMessage: (data, target) => this.send(opener, web, data, target, { origin, source: handle }) };
     const handle = { closed: false, close: () => { handle.closed = true; } };
     Object.assign(this, { handle, kento: page });
     /** Lo que ve la ventana. Si se cierra la que la abrió, `opener` pasa a ser `null`. */
@@ -201,20 +214,20 @@ class Browser {
       document: page,
       addEventListener: (type, handler) => page.addEventListener(type, handler),
       opener: back,
-      location: { search: /\?.*|$/.exec(address)[0] },
       fetch: async (path) => {
-        const [answered, text] = this.http(path);
+        const [answered, text] = this.load(origin + path, 'same-origin');
         if (!answered) throw new TypeError('Failed to fetch');
         return { json: async () => JSON.parse(text) };
       },
     };
     const script = /<script type="module" src="([^"]+)">/.exec(html)?.[1];
-    if (script) execute(this.http(script)[1], this.inside);
+    if (script) execute(this.load(origin + script, 'same-origin')[1], this.inside);
     return handle;
   }
 
-  /** Pulsa un botón, si se puede. */
+  /** Pulsa un botón, si se puede. La página se entera de las dos maneras. */
   press(page, name) {
+    page.fire('pointerdown');
     const button = page.getElementById(name) ?? page.querySelector(`[name=${name}]`);
     for (let tag = button; tag; tag = tag.parent) if (tag.hidden || tag.disabled) return false;
     if (!button) return false;

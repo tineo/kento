@@ -1,7 +1,7 @@
 //! La interfaz web de Kento: un servidor que solo atiende a este equipo.
 //!
 //! Las pantallas van dentro del programa y no cargan nada de internet. Para entrar hace
-//! falta la clave que lleva [`Server::url`], que vale una sola vez.
+//! falta la dirección de [`Server::url`], o la de [`Server::entry_url`], que vale una sola vez.
 
 mod api;
 mod door;
@@ -31,7 +31,7 @@ pub const DOCS_PANEL: &str = concat!(
     "`;\n"
 );
 
-/// Donde el panel busca a Kento. Son las teclas de KNTO en un teléfono.
+/// El puerto donde el panel busca a Kento. Son las teclas de KNTO en un teléfono.
 pub const PANEL_PORT: u16 = 5686;
 
 /// Lo que comparten todas las peticiones.
@@ -61,7 +61,6 @@ pub struct Options {
 pub struct Server {
     listener: TcpListener,
     app: Arc<App>,
-    url: String,
 }
 
 impl Server {
@@ -78,7 +77,6 @@ impl Server {
         let port = listener.local_addr().map_err(WebError::Serve)?.port();
         let guard = guard::Guard::new(port)?;
         Ok(Self {
-            url: guard.entry_url(),
             listener,
             app: Arc::new(App {
                 root: root.to_owned(),
@@ -94,9 +92,15 @@ impl Server {
         })
     }
 
-    /// La dirección para abrir en el navegador. Vale una sola vez.
-    pub fn url(&self) -> &str {
-        &self.url
+    /// La dirección de Kento mientras esté abierto. Quien la tenga puede entrar.
+    pub fn url(&self) -> String {
+        self.app.guard.url()
+    }
+
+    /// La que se le da al navegador para que lleve a la otra. Vale una sola vez, porque los demás
+    /// usuarios del equipo ven con qué se ejecuta cada programa.
+    pub fn entry_url(&self) -> String {
+        self.app.guard.entry_url()
     }
 
     /// Atiende hasta que se pulse Ctrl-C.

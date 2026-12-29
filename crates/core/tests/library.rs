@@ -114,6 +114,39 @@ fn thesis_seen_by_two_sources() -> TestResult<Extraction> {
     })
 }
 
+/// En la base va la llave con la que se cifra lo que llega a los paneles de Google Docs.
+#[cfg(unix)]
+#[test]
+fn only_its_owner_can_read_a_library() -> TestResult {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Bench { folder, library } = Bench::new()?;
+    let root = library.root().to_owned();
+    let files = ["kento.db", "kento.db-wal", "kento.db-shm"].map(|name| root.join(name));
+    let mode =
+        |file: &Path| -> TestResult<u32> { Ok(fs::metadata(file)?.permissions().mode() & 0o777) };
+    for file in &files {
+        assert_eq!(mode(file)?, 0o600, "{}", file.display());
+    }
+
+    // Una de antes, que además sigue abierta con la versión anterior.
+    for file in &files {
+        fs::set_permissions(file, fs::Permissions::from_mode(0o644))?;
+    }
+    let again = Library::open(&root)?;
+    for file in &files {
+        assert_eq!(mode(file)?, 0o600, "{}", file.display());
+    }
+
+    // Quita permisos, no los da: esta es de solo lectura.
+    drop((library, again));
+    fs::set_permissions(&files[0], fs::Permissions::from_mode(0o444))?;
+    let _ = Library::open(&root);
+    assert_eq!(mode(&files[0])?, 0o400);
+    drop(folder);
+    Ok(())
+}
+
 #[test]
 fn a_new_pdf_becomes_a_draft_with_everything_known_about_it() -> TestResult {
     let mut bench = Bench::new()?;

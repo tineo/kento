@@ -52,7 +52,7 @@ Tus obras, tus citas y la bibliografía se quedan como estaban.
 
 ## Llevar tus obras al panel
 
-Con Kento abierto en tu equipo, da igual en qué navegador:
+Con Kento abierto en tu equipo, y el documento en Chrome o en Firefox:
 
 1. En el panel, pulsa **Traer de Kento**. Se abre una ventana pequeña de Kento.
 2. Elige en ella si van todas tus obras o solo las confirmadas. La ventana se cierra sola.
@@ -62,7 +62,7 @@ panel, y repítelo.
 
 Las que aún no confirmaste salen como *sin confirmar*. Conviene revisarlas antes de citarlas.
 
-Si Kento está en otro equipo, copia las obras y pégalas:
+Si Kento está en otro equipo, o usas Safari, copia las obras y pégalas:
 
 1. En Kento, abre **Google Docs** y pulsa **Copiar mis obras**.
 2. Haz clic en el panel, en cualquier parte, y pégalas con ⌘V o Ctrl+V.
@@ -125,8 +125,9 @@ vuelva a llevarla Kento, bórrala y cita de nuevo.
 - **Traer de Kento** pregunta antes de llevar nada. Si su ventana se abre sin que la hayas pedido,
   ciérrala.
 - Van cifradas con una llave que está en tu biblioteca y en el código que pegaste en el documento, así
-  que solo las entiende tu panel. Quien pueda editar el documento puede ver ese código: por
-  eso la ventana pregunta.
+  que solo las entiende tu panel. Quien pueda abrir el documento, aunque sea solo para leerlo,
+  [puede ver ese código](https://developers.google.com/apps-script/guides/bound): por eso la ventana
+  pregunta.
 - El panel funciona en el navegador del ordenador, no en la aplicación del móvil. Las citas ya puestas
   se ven en todas partes.
 - Encuentra las citas del texto, las tablas y las notas al pie, pero no las de los encabezados ni
@@ -153,6 +154,10 @@ emergentes en esa página, o copia las obras y pégalas.
 
 **La ventana de Kento no carga.** Kento está cerrado, u otro programa usa el puerto 5686. Ejecuta
 `kento ui` y vuelve a pulsar **Traer de Kento**. Tiene que ser la versión 0.5.0 o posterior.
+
+**Usas Safari.** Con él no lo hemos probado, y antes de macOS 26
+[puede no encontrar la ventana](https://bugs.webkit.org/show_bug.cgi?id=160504). Abre el documento en
+Chrome o en Firefox, o copia las obras y pégalas.
 
 **«Kento tiene abierta otra biblioteca».** Cada panel trae las obras de la biblioteca de la que se
 copió su código. Si tienes dos Kento abiertos, contesta el primero: ciérralos con Ctrl-C y abre solo

@@ -326,7 +326,10 @@ fn the_interface_opens_and_closes() -> TestResult {
         .stdout(Stdio::piped())
         .spawn()?;
     let mut output = BufReader::new(child.stdout.take().ok_or("sin salida")?);
-    enter(&address(&mut output)?)?;
+    let address = address(&mut output)?;
+    for time in ["la primera vez", "después de cerrar la pestaña"] {
+        assert!(go(&address)?.starts_with("HTTP/1.1 200"), "{time}");
+    }
     assert!(terminal.home.path().join("Kento/kento.db").exists());
 
     kill(&["-INT", &child.id().to_string()])?;
@@ -357,8 +360,17 @@ fn the_browser_can_be_chosen() -> TestResult {
         let mut output = BufReader::new(child.stdout.take().ok_or("sin salida")?);
         let address = address(&mut output)?;
         let (browser, opened) = browsers.wait(expected)?;
-        assert_eq!(opened, address, "{line:?} con «{variable}»");
-        enter(&opened)?;
+        // Los demás usuarios del equipo ven con qué se ejecuta cada programa. Por eso al navegador se
+        // le da otra dirección, que lleva a la de la terminal y vale una vez.
+        let home = Url::parse(&address)?.path().to_owned();
+        assert!(!opened.contains(&home), "{line:?} con «{variable}»");
+        let answer = go(&opened)?;
+        assert!(answer.starts_with("HTTP/1.1 303"), "{answer}");
+        assert!(
+            answer.contains(&format!("location: {home}\r\n")),
+            "{answer}"
+        );
+        assert!(go(&opened)?.starts_with("HTTP/1.1 403"));
 
         // En una terminal, Ctrl-C le llega a todo el grupo.
         kill(&["-INT", "--", &format!("-{}", child.id())])?;
@@ -390,7 +402,7 @@ fn an_unknown_browser_is_not_the_end() -> TestResult {
         &error,
         &["kento: no se encuentra el programa «google-chrome»"],
     );
-    enter(&address)?;
+    assert!(go(&address)?.starts_with("HTTP/1.1 200"));
     kill(&["-INT", &child.id().to_string()])?;
     assert!(child.wait()?.success());
     Ok(())
@@ -470,21 +482,20 @@ fn address(output: &mut impl BufRead) -> TestResult<String> {
     Ok(line.trim().to_owned())
 }
 
-/// Entra con esa dirección, como haría el navegador.
+/// Lo que contesta esa dirección.
 #[cfg(unix)]
-fn enter(address: &str) -> TestResult {
-    let address = Url::parse(address)?;
-    let host = address.authority();
-    let key = address.query().ok_or("sin clave")?;
+fn go(address: &str) -> TestResult<String> {
+    let url = Url::parse(address)?;
+    let host = url.authority();
+    let (_, path) = address.split_once(host).ok_or("sin camino")?;
     let mut stream = TcpStream::connect(host)?;
     write!(
         stream,
-        "GET /?{key} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
     )?;
     let mut answer = String::new();
     stream.read_to_string(&mut answer)?;
-    assert!(answer.starts_with("HTTP/1.1 303"), "{answer}");
-    Ok(())
+    Ok(answer)
 }
 
 /// Manda una señal, y dice si había a quién.

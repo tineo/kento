@@ -8,6 +8,7 @@ use std::{
     fs,
     net::{Ipv4Addr, TcpListener},
     path::Path,
+    process,
     sync::{
         Arc,
         atomic::{AtomicU16, Ordering},
@@ -23,9 +24,9 @@ use kento_core::{
 use kento_drive_sync::DriveConfig;
 use kento_web::{Options, Server};
 use reqwest::{
-    Method, StatusCode,
+    Method, StatusCode, Url,
     blocking::{Client, RequestBuilder},
-    header::{LOCATION, ORIGIN},
+    header::{HOST, LOCATION, ORIGIN},
     redirect::Policy,
 };
 use serde_json::Value;
@@ -35,15 +36,25 @@ use tokio::sync::oneshot;
 pub type TestResult<T = ()> = Result<T, Box<dyn Error>>;
 
 /// Un puerto que no usa nadie. No es de los que reparte el sistema, que podría dárselo a otra prueba
-/// antes de que lo coja Kento.
+/// antes de que lo coja Kento. Y si hay dos baterías a la vez, cada una tiene los suyos.
 pub fn free_port() -> u16 {
-    static NEXT: AtomicU16 = AtomicU16::new(20_000);
+    static USED: AtomicU16 = AtomicU16::new(0);
+    let first = 20_000 + (process::id() % 100) as u16 * 100;
     loop {
-        let port = NEXT.fetch_add(1, Ordering::Relaxed);
+        let port = first + USED.fetch_add(1, Ordering::Relaxed);
         if TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() {
             return port;
         }
     }
+}
+
+/// Va a una dirección como un navegador: sabe que los nombres acabados en `.localhost` son este
+/// equipo.
+pub fn visit(client: &Client, address: &str) -> TestResult<RequestBuilder> {
+    let mut url = Url::parse(address)?;
+    let name = url.authority().to_owned();
+    url.set_host(Some("127.0.0.1"))?;
+    Ok(client.get(url).header(HOST, name))
 }
 
 /// El contenido del PDF decide lo que se averigua: el título, y si hay que esperar.
@@ -86,12 +97,15 @@ impl Extractor for ByContent {
 
 pub struct Bench {
     pub folder: TempDir,
+    /// La que se abre en el navegador.
     pub entry: String,
+    /// La que sale en la terminal.
+    pub url: String,
     pub address: String,
     /// Debajo de qué dirección está todo, una vez dentro.
     pub home: String,
-    /// Donde busca a Kento el panel de Google Docs.
-    pub door: String,
+    /// El puerto donde busca a Kento el panel de Google Docs.
+    pub door: u16,
     pub client: Client,
     stop: Option<oneshot::Sender<()>>,
     server: Option<thread::JoinHandle<()>>,
@@ -114,7 +128,7 @@ impl Bench {
                 drive,
             },
         )?;
-        let entry = server.url().to_owned();
+        let (entry, url) = (server.entry_url(), server.url());
         let address = entry.split("/?").next().ok_or("sin dirección")?.to_owned();
         let (stop, stopped) = oneshot::channel();
         let server = thread::spawn(move || {
@@ -126,9 +140,10 @@ impl Bench {
         Ok(Self {
             folder,
             entry,
+            url,
             address,
             home: String::new(),
-            door: format!("http://127.0.0.1:{panel_port}"),
+            door: panel_port,
             client,
             stop: Some(stop),
             server: Some(server),
@@ -150,11 +165,15 @@ impl Bench {
             .header(ORIGIN, &self.address)
     }
 
+    /// Pide algo en la puerta del panel, que se abrió con ese nombre.
+    pub fn knock(&self, name: &str, path: &str) -> TestResult<RequestBuilder> {
+        visit(&self.client, &format!("http://{name}:{}{path}", self.door))
+    }
+
     /// Espera a que atienda al panel, que es un instante.
     pub fn wait_for_the_door(&self) -> TestResult {
         let start = Instant::now();
-        let url = format!("{}/google-docs", self.door);
-        while let Err(error) = self.client.get(&url).send() {
+        while let Err(error) = self.knock("hoy.localhost", "/google-docs")?.send() {
             if start.elapsed() > Duration::from_secs(10) {
                 return Err(error.into());
             }

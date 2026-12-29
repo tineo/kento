@@ -6,6 +6,9 @@
 //! - La dirección de entrada lleva una clave que vale una vez, y la cambia por otra dirección que
 //!   nadie puede adivinar. Todo está debajo de ella. No es una cookie porque el navegador se la
 //!   mandaría a cualquier programa que atienda en este equipo, sea de quien sea.
+//! - Esa clave va en la orden que abre el navegador, donde otro usuario puede verla y usarla antes. No
+//!   se puede evitar, pero sí que pase sin que se note: deja de valer en cuanto entra alguien, y a
+//!   quien llega después con ella se le dice.
 //! - Solo se atiende a quien llama al servidor por su nombre. Una web que haga apuntar su
 //!   propio dominio a este equipo lo llamaría por el suyo.
 //! - Lo que cambia algo tiene que venir de las propias pantallas de Kento.
@@ -36,7 +39,8 @@ const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; \
 pub(crate) struct Guard {
     port: u16,
     entry_key: String,
-    entry_used: AtomicBool,
+    /// Si ya entró alguien, con la clave o con la dirección de la que cuelga todo.
+    entered: AtomicBool,
     /// La dirección de la que cuelga todo.
     home: String,
 }
@@ -46,9 +50,13 @@ impl Guard {
         Ok(Self {
             port,
             entry_key: random_text()?,
-            entry_used: AtomicBool::new(false),
+            entered: AtomicBool::new(false),
             home: format!("/{}/", random_text()?),
         })
+    }
+
+    pub fn url(&self) -> String {
+        format!("http://127.0.0.1:{}{}", self.port, self.home)
     }
 
     pub fn entry_url(&self) -> String {
@@ -59,13 +67,9 @@ impl Guard {
         &self.home
     }
 
-    /// La clave de la dirección de entrada, si todavía vale.
-    fn accepts(&self, request: &Request) -> bool {
+    fn is_entry(&self, request: &Request) -> bool {
         let query = request.uri().query().unwrap_or_default();
-        let key = query.strip_prefix("clave=");
-        request.uri().path() == "/"
-            && key == Some(&self.entry_key)
-            && !self.entry_used.swap(true, Ordering::SeqCst)
+        query.strip_prefix("clave=") == Some(&self.entry_key)
     }
 }
 
@@ -79,15 +83,22 @@ pub(crate) async fn check(State(app): State<Arc<App>>, request: Request, next: N
         if changes_something && !comes_from_here(request.headers()) {
             return closed();
         }
+        guard.entered.store(true, Ordering::SeqCst);
         return protect(next.run(request).await);
     }
-    if guard.accepts(&request) {
-        return protect(Redirect::to(&guard.home).into_response());
+    if !guard.is_entry(&request) {
+        return closed();
     }
-    closed()
+    if guard.entered.swap(true, Ordering::SeqCst) {
+        return refuse(
+            "Alguien ya entró en Kento, y esta dirección solo vale para entrar la primera vez. \
+             Si no fuiste tú, cierra Kento con Ctrl-C y ábrelo de nuevo.",
+        );
+    }
+    protect(Redirect::to(&guard.home).into_response())
 }
 
-pub(crate) fn is_called_by_name(headers: &HeaderMap, port: u16) -> bool {
+fn is_called_by_name(headers: &HeaderMap, port: u16) -> bool {
     let names = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
     let host = headers.get(header::HOST);
     host.is_some_and(|host| names.iter().any(|name| host == name.as_str()))
@@ -105,8 +116,12 @@ fn comes_from_here(headers: &HeaderMap) -> bool {
 }
 
 pub(crate) fn closed() -> Response {
-    let page = "<!doctype html><html lang=es><meta charset=utf-8><title>Kento</title>\
-        <p>Para entrar, ejecuta <code>kento ui</code> en la terminal.";
+    refuse("Kento está abierto, pero no aquí. Ve a la dirección que sale en la terminal.")
+}
+
+fn refuse(reason: &str) -> Response {
+    let page =
+        format!("<!doctype html><html lang=es><meta charset=utf-8><title>Kento</title><p>{reason}");
     protect((StatusCode::FORBIDDEN, Html(page)).into_response())
 }
 

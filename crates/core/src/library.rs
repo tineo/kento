@@ -1,3 +1,5 @@
+#[cfg(unix)]
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::{
     fs::{self, File},
     io::{self, Read, Write},
@@ -75,8 +77,14 @@ impl Library {
     /// Abre la biblioteca de esa carpeta, o la crea si no existe.
     pub fn open(root: &Path) -> Result<Self, LibraryError> {
         create_folder(&root.join(FILES))?;
+        let database = root.join(DATABASE);
+        #[cfg(unix)]
+        keep_private(&database).map_err(|source| LibraryError::Write {
+            path: database.clone(),
+            source,
+        })?;
         Ok(Self {
-            store: Store::open(&root.join(DATABASE))?,
+            store: Store::open(&database)?,
             root: root.to_owned(),
         })
     }
@@ -312,6 +320,37 @@ fn create_folder(path: &Path) -> Result<(), LibraryError> {
         path: path.to_owned(),
         source,
     })
+}
+
+/// Hace que la base solo la pueda leer su dueño, porque dentro va la llave de los paneles de Google
+/// Docs. SQLite deja igual los archivos que pone al lado.
+#[cfg(unix)]
+fn keep_private(database: &Path) -> io::Result<()> {
+    let mut new = File::options();
+    match new.write(true).create_new(true).mode(0o600).open(database) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+        created => return created.map(drop),
+    }
+    close_to_others(database)?;
+    // Los de al lado pueden ser de antes, si no se cerró bien o si la tiene abierta otra versión.
+    for beside in ["db-wal", "db-shm"] {
+        let _ = close_to_others(&database.with_extension(beside));
+    }
+    Ok(())
+}
+
+/// Quita a los demás los permisos de un archivo. No lo abre: al cerrarlo, este proceso soltaría los
+/// candados que SQLite tenga en él.
+#[cfg(unix)]
+fn close_to_others(file: &Path) -> io::Result<()> {
+    let mut permissions = fs::metadata(file)?.permissions();
+    let mode = permissions.mode();
+    if mode & 0o077 != 0 {
+        permissions.set_mode(mode & 0o700);
+        // En un disco que no guarda permisos, como el de una memoria USB, no se puede.
+        let _ = fs::set_permissions(file, permissions);
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

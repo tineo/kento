@@ -14,7 +14,6 @@ use base64::{Engine, prelude::BASE64_STANDARD};
 use bench::{Bench, TestResult, free_port};
 use google::Google;
 use kento_core::{ItemData, ItemType};
-use kento_web::PANEL_PORT;
 use reqwest::{
     Method, Url,
     blocking::RequestBuilder,
@@ -85,6 +84,11 @@ fn only_whoever_opened_it_gets_in() -> TestResult {
     // La clave de entrada ya no abre, y nadie más ha entrado.
     assert_eq!(status(bench.client.get(&bench.entry))?, 403);
     outside(&bench)?;
+    // La dirección de la terminal vale siempre, por si se cierra la pestaña.
+    assert_eq!(bench.url, format!("{}{}/", bench.address, bench.home));
+    for _ in 0..2 {
+        assert_eq!(status(bench.client.get(&bench.url))?, 200);
+    }
 
     let page = bench.request(Method::GET, "/").send()?;
     let policy = page.headers()["content-security-policy"]
@@ -109,6 +113,25 @@ fn only_whoever_opened_it_gets_in() -> TestResult {
         assert!(!script.contains(outside), "pide fuera de ella: {outside}");
     }
     Ok(())
+}
+
+/// Otro usuario del equipo puede ver la clave de entrada en la orden que abre el navegador, y usarla
+/// antes. Kento no puede evitarlo, pero sí avisar a quien llega después.
+#[test]
+fn whoever_gets_in_first_does_not_go_unnoticed() -> TestResult {
+    let assert_warned = |bench: &Bench| -> TestResult {
+        let page = bench.client.get(&bench.entry).send()?;
+        assert_eq!(page.status(), 403);
+        let page = page.text()?;
+        assert!(page.contains("Si no fuiste tú, cierra Kento"), "{page}");
+        Ok(())
+    };
+    assert_warned(&Bench::start()?.enter()?)?;
+
+    // Quien entra con la dirección de la terminal ya no necesita la clave: que no la use otro.
+    let bench = Bench::start()?;
+    assert_eq!(status(bench.client.get(&bench.url))?, 200);
+    assert_warned(&bench)
 }
 
 /// Una cookie le llegaría a cualquier programa que atienda en este equipo, en el puerto que sea.
@@ -407,7 +430,7 @@ fn the_google_docs_panel_can_be_copied() -> TestResult {
     let key = BASE64_STANDARD.encode(bench.library()?.store().panel_key()?);
     let key = format!("const KEY = '{key}';");
     assert_eq!(code.matches(&key).count(), 1);
-    assert!(code.contains(&format!("const KENTO = 'http://127.0.0.1:{PANEL_PORT}';")));
+    assert!(code.contains(&format!("const PORT = '{}';", bench.door)));
 
     bench.add("a.pdf", "Relaves")?;
     bench.add("b.pdf", "Volcanes de Puno")?;

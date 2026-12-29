@@ -5,8 +5,9 @@
 Tus obras llegan al panel de Google Docs sin copiar y pegar.
 
 - **Traer de Kento.** El botón está en el panel. Abre una ventana pequeña de Kento, aceptas en ella, y
-  las obras ya están en tu documento. Basta con que Kento esté abierto en el mismo equipo, en el
-  navegador que sea. Si no puede ser, se copian y se pegan como hasta ahora.
+  las obras ya están en tu documento. Basta con que Kento esté abierto en el mismo equipo. Está
+  probado en Chrome y en Firefox. Con Safari, o si Kento está en otro equipo, se copian y se pegan
+  como hasta ahora.
 - **Te pregunta antes, y solo las entiende tu panel.** Las obras van cifradas con una llave
   que está en tu biblioteca y en el código que pegas en el documento. Van los datos para citar: los
   PDF no salen de tu equipo.
@@ -19,7 +20,10 @@ para que salga el botón. Tus obras y tus citas se quedan como están.
 Además:
 
 - Kento ya no deja cookies en el navegador. Las usaba para reconocerte, y el navegador se las da
-  también a cualquier otro programa de tu equipo que abras en él.
+  también a cualquier otro programa de tu equipo que abras en él. Si cierras la pestaña, vuelve a la
+  dirección que sale en la terminal: ahora vale mientras Kento esté abierto.
+- La biblioteca es solo para ti. Los PDF ya lo eran, pero la base con tus obras la podían leer los
+  demás usuarios del equipo si tu carpeta personal no estaba cerrada.
 - Si llevas la biblioteca de un equipo a otro con Google Drive, actualiza Kento en los dos: las
   versiones anteriores no abren una biblioteca que ya se abrió con esta.
 

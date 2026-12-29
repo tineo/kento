@@ -96,8 +96,8 @@
   // Va dentro del código que se pega en Apps Script, entre acentos graves: aquí no puede haber
   // ninguno, ni dólares seguidos de una llave.
 
-  /** Donde Kento atiende a este panel. */
-  const KENTO = 'http://127.0.0.1:5686';
+  /** El puerto donde Kento atiende a este panel. */
+  const PORT = '{puerto}';
 
   /** La llave con la que se cifran las obras de la biblioteca de la que salió este código. */
   const KEY = '{llave}';
@@ -109,8 +109,9 @@
   let panel = { edition: 'apa7', works: [] };
   let open = null;
   let busy = false;
+  /** La ventana de Kento que se abrió la última vez, y su web. */
   let kento = null;
-  let ticket = '';
+  let site = '';
   let retry;
 
   /** Crea un elemento. El texto va siempre como texto, nunca como HTML. */
@@ -241,26 +242,27 @@
   }
 
   // Google no deja que el panel le pida nada a este equipo, pero sí que abra una ventana de Kento.
-  // En ella se pregunta, y es ella la que manda las obras.
+  // En ella se pregunta, y es ella la que manda las obras. Cada vez tiene un nombre nuevo: así no
+  // vale lo que dejara en el navegador otro programa que usara antes ese puerto.
   $('from-kento').addEventListener('click', () => {
     if (kento) kento.close();
-    ticket = crypto.randomUUID();
-    kento = window.open(KENTO + '/google-docs?' + ticket, '_blank', 'popup,width=480,height=320');
+    site = 'http://' + crypto.randomUUID() + '.localhost:' + PORT;
+    kento = window.open(site + '/google-docs', '_blank', 'popup,width=480,height=320');
     if (kento) say('Sigue en la ventana de Kento. Si no carga, ejecuta «kento ui» y vuelve a pulsar.');
     else say('El navegador no dejó abrir la ventana de Kento. Permite aquí las ventanas emergentes, o copia tus obras.', true);
   });
 
-  /** Descifra unas obras. Solo puede con las de la biblioteca de este panel, y si las acaba de pedir. */
+  /** Descifra unas obras. Solo puede con las de la biblioteca de este panel, y si son de esa ventana. */
   async function unseal(sealed) {
     const bytes = (text) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
     const key = await crypto.subtle.importKey('raw', bytes(KEY), 'AES-GCM', false, ['decrypt']);
     const data = bytes(sealed);
-    const how = { name: 'AES-GCM', iv: data.slice(0, 12), additionalData: new TextEncoder().encode(ticket) };
+    const how = { name: 'AES-GCM', iv: data.slice(0, 12), additionalData: new TextEncoder().encode(site) };
     return new TextDecoder().decode(await crypto.subtle.decrypt(how, key, data.slice(12)));
   }
 
   window.addEventListener('message', async ({ source, origin, data }) => {
-    if (source !== kento || origin !== KENTO) return;
+    if (source !== kento || origin !== site) return;
     kento.close();
     const works = await unseal(data).catch(() => null);
     if (works) bring(works);

@@ -34,8 +34,8 @@ su aplicación, si usas un Mac, como `Safari`. Para que sea siempre ese, pon la 
 `KENTO_BROWSER`: añade `export KENTO_BROWSER=chrome` al final de `~/.bashrc` (en un Mac, de
 `~/.zshrc`) y abre otra terminal.
 
-Si el navegador no se abre solo, copia la dirección que sale en la terminal. Vale una sola vez:
-si la necesitas de nuevo, vuelve a ejecutar `kento ui`.
+Si el navegador no se abre solo, o si cierras la pestaña, copia la dirección que sale en la terminal.
+Vale mientras Kento esté abierto.
 
 ## Añadir PDF
 

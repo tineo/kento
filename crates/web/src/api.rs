@@ -323,13 +323,13 @@ struct DocsPanel {
 }
 
 async fn google_docs(State(app): Shared) -> Result<Json<DocsPanel>> {
-    with_library(app, |_, library| {
+    with_library(app, |app, library| {
         let key = BASE64_STANDARD.encode(library.store().panel_key()?);
         let (_, works) = works_for_docs(library, &ItemFilter::default())?;
-        Ok(Json(DocsPanel {
-            code: DOCS_PANEL.replace("{llave}", &key),
-            works,
-        }))
+        let code = DOCS_PANEL
+            .replace("{puerto}", &app.panel_port.to_string())
+            .replace("{llave}", &key);
+        Ok(Json(DocsPanel { code, works }))
     })
     .await
 }
