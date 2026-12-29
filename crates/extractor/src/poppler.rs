@@ -6,6 +6,8 @@ use std::{
     process::Command,
 };
 
+use roxmltree::{Document, Node, ParsingOptions};
+
 use crate::text::clean;
 
 /// Lector de PDF. Necesita Poppler instalado (paquete `poppler-utils`).
@@ -97,11 +99,11 @@ impl Poppler {
             &["-enc", "UTF-8", "-l", &last_page],
             &[&pdf, to_stdout],
         )?;
-        // Las versiones de Poppler anteriores a 2022 no conocen `-tsv`: sin tamaños
-        // de letra se pierde una pista para el título, nada más.
-        let geometry = run(
+        // Con `-tsv` sería más fácil de leer, pero solo existe desde Poppler 22.05, y Ubuntu
+        // 22.04 trae uno anterior.
+        let layout = run(
             "pdftotext",
-            &["-enc", "UTF-8", "-l", "3", "-tsv"],
+            &["-enc", "UTF-8", "-l", "3", "-bbox-layout"],
             &[&pdf, to_stdout],
         )
         .unwrap_or_default();
@@ -114,7 +116,7 @@ impl Poppler {
                 .split('\u{c}')
                 .map(clean)
                 .collect(),
-            front_lines: parse_lines(&geometry),
+            front_lines: parse_lines(&layout),
             info: parse_info(&fields, xmp),
         })
     }
@@ -140,47 +142,47 @@ fn run(program: &'static str, options: &[&str], files: &[&Path]) -> Result<Strin
     Err(PopplerError::Unreadable(reason.trim().to_owned()))
 }
 
-/// Lee de la salida de `pdftotext -tsv` la primera página con texto. Trae una fila por
-/// línea (nivel 4), seguida de una por cada palabra suya (nivel 5).
-fn parse_lines(tsv: &str) -> Vec<Line> {
-    let mut front = None;
-    let mut lines: Vec<(f32, Vec<Word<'_>>)> = Vec::new();
-    for row in tsv.lines() {
-        let columns: Vec<&str> = row.splitn(12, '\t').collect();
-        let &[level, page, _, _, _, _, _, top, width, height, _, text] = columns.as_slice() else {
-            continue;
-        };
-        let (Ok(top), Ok(width), Ok(height)) = (top.parse(), width.parse(), height.parse()) else {
-            continue;
-        };
-        if level == "5" && *front.get_or_insert(page) != page {
-            break;
-        }
-        match (level, lines.last_mut()) {
-            ("4", _) => lines.push((top, Vec::new())),
-            ("5", Some((_, words))) => words.push(Word {
-                text,
-                width,
-                height,
-            }),
-            _ => {}
-        }
+/// Lee de la salida de `pdftotext -bbox-layout` la primera página con texto.
+fn parse_lines(layout: &str) -> Vec<Line> {
+    // En un PDF puede haber caracteres que en XML no valen.
+    let is_invalid = |c: char| (c < ' ' && c != '\n') || matches!(c, '\u{FFFE}' | '\u{FFFF}');
+    let layout = layout.replace(is_invalid, " ");
+    let options = ParsingOptions {
+        allow_dtd: true,
+        ..ParsingOptions::default()
+    };
+    let Ok(document) = Document::parse_with_options(&layout, options) else {
+        return Vec::new();
+    };
+    let has_text = |page: &Node| page.descendants().any(|node| node.has_tag_name("word"));
+    let mut pages = document
+        .descendants()
+        .filter(|node| node.has_tag_name("page"));
+    let Some(front) = pages.find(has_text) else {
+        return Vec::new();
+    };
+    let lines = front.descendants().filter(|node| node.has_tag_name("line"));
+    lines.filter_map(read_line).collect()
+}
+
+fn read_line(line: Node) -> Option<Line> {
+    let words: Vec<Word> = line.children().filter_map(Word::read).collect();
+    if words.is_empty() || words.iter().any(Word::is_vertical) {
+        return None;
     }
-    lines
-        .into_iter()
-        .filter(|(_, words)| !words.is_empty() && !words.iter().any(Word::is_vertical))
-        .map(|(top, words)| {
-            // La mediana: un superíndice o una inicial grande no cambian la línea.
-            let mut heights: Vec<f32> = words.iter().map(|word| word.height).collect();
-            heights.sort_by(f32::total_cmp);
-            let text: Vec<_> = words.iter().map(|word| word.text).collect();
-            Line {
-                text: clean(&text.join(" ")),
-                top,
-                height: heights[heights.len() / 2],
-            }
-        })
-        .collect()
+    // La mediana: un superíndice o una inicial grande no cambian la línea.
+    let mut heights: Vec<f32> = words.iter().map(|word| word.height).collect();
+    heights.sort_by(f32::total_cmp);
+    let text: Vec<_> = words.iter().map(|word| word.text).collect();
+    Some(Line {
+        text: clean(&text.join(" ")),
+        top: number(line, "yMin")?,
+        height: heights[heights.len() / 2],
+    })
+}
+
+fn number(node: Node, name: &str) -> Option<f32> {
+    node.attribute(name)?.parse().ok()
 }
 
 struct Word<'a> {
@@ -189,7 +191,16 @@ struct Word<'a> {
     height: f32,
 }
 
-impl Word<'_> {
+impl<'a> Word<'a> {
+    fn read(node: Node<'a, '_>) -> Option<Self> {
+        let text = node.text()?.trim();
+        (!text.is_empty()).then_some(Self {
+            text,
+            width: number(node, "xMax")? - number(node, "xMin")?,
+            height: number(node, "yMax")? - number(node, "yMin")?,
+        })
+    }
+
     /// Como el sello que arXiv imprime en el margen.
     fn is_vertical(&self) -> bool {
         self.text.chars().count() >= 3 && self.height > 2.0 * self.width
@@ -251,25 +262,68 @@ mod tests {
         ));
     }
 
+    /// La portada es una imagen. En la segunda página hay una coma pequeña, el sello de arXiv y
+    /// dos caracteres que en XML no valen.
+    const LAYOUT: &str = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd"><html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<title>Microsoft Word - I&amp;D &lt;final&gt;</title>
+</head>
+<body>
+<doc>
+  <page width="595.200000" height="793.700000">
+  </page>
+  <page width="595.200000" height="793.700000">
+    <flow>
+      <block xMin="42.500000" yMin="165.250000" xMax="428.000000" yMax="198.750000">
+        <line xMin="42.500000" yMin="165.250000" xMax="428.000000" yMax="178.750000">
+          <word xMin="42.500000" yMin="165.250000" xMax="123.500000" yMax="178.750000">Conﬁguración</word>
+          <word xMin="128.400000" yMin="165.250000" xMax="137.400000" yMax="171.250000">1,2</word>
+          <word xMin="138.400000" yMin="165.250000" xMax="205.000000" yMax="178.750000">óptima[CONTROL]</word>
+        </line>
+        <line xMin="42.500000" yMin="185.250000" xMax="80.000000" yMax="198.750000">
+          <word xMin="42.500000" yMin="185.250000" xMax="80.000000" yMax="198.750000">I&amp;D</word>
+        </line>
+      </block>
+    </flow>
+    <flow>
+      <block xMin="10.000000" yMin="200.000000" xMax="30.000000" yMax="500.000000">
+        <line xMin="10.000000" yMin="200.000000" xMax="30.000000" yMax="500.000000">
+          <word xMin="10.000000" yMin="200.000000" xMax="30.000000" yMax="350.000000">arXiv:1706.03762v5</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+  <page width="595.200000" height="793.700000">
+    <flow>
+      <block xMin="10.000000" yMin="50.000000" xMax="30.000000" yMax="62.000000">
+        <line xMin="10.000000" yMin="50.000000" xMax="30.000000" yMax="62.000000">
+          <word xMin="10.000000" yMin="50.000000" xMax="30.000000" yMax="62.000000">Tercera</word>
+        </line>
+      </block>
+    </flow>
+  </page>
+</doc>
+</body>
+</html>
+"#;
+
     #[test]
     fn lines_come_with_their_size() {
-        let tsv = "level\tpage_num\tpar_num\tblock_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n\
-                   1\t1\t0\t0\t0\t0\t0.0\t0.0\t595.2\t793.7\t-1\t###PAGE###\n\
-                   4\t1\t0\t0\t0\t0\t42.5\t165.2\t385.5\t13.4\t-1\t###LINE###\n\
-                   5\t1\t0\t0\t0\t0\t42.5\t165.2\t81.0\t13.4\t100\tConﬁguración\n\
-                   5\t1\t0\t0\t0\t1\t128.4\t165.2\t9.0\t6.0\t100\t1,2\n\
-                   5\t1\t0\t0\t0\t2\t138.4\t165.2\t66.6\t13.4\t100\tóptima\n\
-                   4\t1\t1\t0\t0\t0\t10.0\t200.0\t20.0\t300.0\t-1\t###LINE###\n\
-                   5\t1\t1\t0\t0\t0\t10.0\t200.0\t20.0\t150.0\t100\tarXiv:1706.03762v5\n\
-                   fila rota\n\
-                   4\t2\t0\t0\t0\t0\t10.0\t50.0\t20.0\t12.0\t-1\t###LINE###\n\
-                   5\t2\t0\t0\t0\t0\t10.0\t50.0\t20.0\t12.0\t100\tSegunda\n";
-        let expected = Line {
-            text: "Configuración 1,2 óptima".into(),
-            top: 165.2,
-            height: 13.4,
+        let line = |text: &str, top| Line {
+            text: text.into(),
+            top,
+            height: 13.5,
         };
-        assert_eq!(parse_lines(tsv), [expected]);
+        let layout = LAYOUT.replace("[CONTROL]", "\u{3}\u{FFFF}");
+        assert_eq!(
+            parse_lines(&layout),
+            [
+                line("Configuración 1,2 óptima", 165.25),
+                line("I&D", 185.25)
+            ]
+        );
+        assert_eq!(parse_lines(""), []);
+        assert_eq!(parse_lines("<doc><page>"), []);
     }
 
     #[test]

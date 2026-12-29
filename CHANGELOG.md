@@ -2,7 +2,8 @@
 
 ## 0.4.1
 
-El panel de Google Docs, corregido después de probarlo en un documento de verdad.
+El panel de Google Docs, corregido después de probarlo en un documento de verdad, y el título de los
+PDF en Ubuntu 22.04.
 
 - **Lo que otros te marcan sigue ahí.** Al corregir una obra, su referencia se escribía entera de
   nuevo y se perdían los comentarios que tuviera. Ahora solo cambian las letras que hacen falta.
@@ -24,10 +25,15 @@ Si ya tienes el panel en un documento,
 [cámbialo por el nuevo](https://github.com/tineo/kento/blob/main/docs/google-docs.md#poner-al-día-el-panel).
 Tus obras y tus citas se quedan como están.
 
-Además, **Kento se abre en el navegador que elijas**, aunque no sea el de siempre:
-`kento ui --browser chrome`, o `firefox`, o cualquier otro. Se puede
-[dejar fijo](https://github.com/tineo/kento/blob/main/docs/guia.md#abrir-la-biblioteca), y también
-vale para `kento login`.
+Además:
+
+- **Los PDF ya no quedan sin título en Ubuntu 22.04.** Pasaba con cualquier Poppler anterior al 22.05
+  cuando la obra no tenía DOI, como casi todas las tesis. Si ya tienes alguna así, ábrela y pulsa
+  **Volver a preguntar**; lo que hayas escrito a mano se respeta.
+- **Kento se abre en el navegador que elijas**, aunque no sea el de siempre:
+  `kento ui --browser chrome`, o `firefox`, o cualquier otro. Se puede
+  [dejar fijo](https://github.com/tineo/kento/blob/main/docs/guia.md#abrir-la-biblioteca), y también
+  vale para `kento login`.
 
 ### Instalar o actualizar
 
