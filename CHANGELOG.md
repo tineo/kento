@@ -1,5 +1,45 @@
 # Cambios
 
+## 0.5.0
+
+Tus obras llegan al panel de Google Docs sin copiar y pegar.
+
+- **Traer de Kento.** El botón está en el panel. Abre una ventana pequeña de Kento, aceptas en ella, y
+  las obras ya están en tu documento. Basta con que Kento esté abierto en el mismo equipo, en el
+  navegador que sea. Si no puede ser, se copian y se pegan como hasta ahora.
+- **Te pregunta antes, y solo las entiende tu panel.** Las obras van cifradas con una llave
+  que está en tu biblioteca y en el código que pegas en el documento. Van los datos para citar: los
+  PDF no salen de tu equipo.
+- **Cada panel, con su biblioteca.** Si Kento tiene abierta otra, el panel te avisa.
+
+Si ya tienes el panel en un documento,
+[cámbialo por el nuevo](https://github.com/tineo/kento/blob/main/docs/google-docs.md#poner-al-día-el-panel)
+para que salga el botón. Tus obras y tus citas se quedan como están.
+
+Además:
+
+- Kento ya no deja cookies en el navegador. Las usaba para reconocerte, y el navegador se las da
+  también a cualquier otro programa de tu equipo que abras en él.
+- Si llevas la biblioteca de un equipo a otro con Google Drive, actualiza Kento en los dos: las
+  versiones anteriores no abren una biblioteca que ya se abrió con esta.
+
+### Instalar o actualizar
+
+En Linux (x86_64 y ARM) y en Mac con Apple Silicon (M1 o posterior):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tineo/kento/main/install.sh | sh
+```
+
+En un Mac con Intel se compila en un par de minutos con [Rust](https://rustup.rs):
+
+```sh
+cargo install --locked --git https://github.com/tineo/kento kento
+```
+
+Necesita Poppler: `sudo apt install poppler-utils` en Ubuntu y Debian, o `brew install poppler`
+en Mac.
+
 ## 0.4.1
 
 El panel de Google Docs, corregido después de probarlo en un documento de verdad, y el título de los

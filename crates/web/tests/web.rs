@@ -1,177 +1,28 @@
 //! La interfaz a través de su API, con un servidor de verdad.
 
+mod bench;
 #[allow(dead_code)]
 #[path = "../../drive_sync/tests/drive/google.rs"]
 mod google;
 
 use std::{
-    error::Error,
-    fs,
-    path::Path,
-    sync::Arc,
-    thread,
+    fs, thread,
     time::{Duration, Instant},
 };
 
+use base64::{Engine, prelude::BASE64_STANDARD};
+use bench::{Bench, TestResult, free_port};
 use google::Google;
-use kento_core::{
-    Contributor, Doi, Extraction, Extractor, ExtractorError, ItemData, ItemType, Library, Proposal,
-    Source,
-};
-use kento_drive_sync::DriveConfig;
-use kento_web::{Options, Server};
+use kento_core::{ItemData, ItemType};
+use kento_web::PANEL_PORT;
 use reqwest::{
-    Method, StatusCode, Url,
-    blocking::{Client, RequestBuilder},
-    header::{HOST, LOCATION, ORIGIN, RANGE, SET_COOKIE},
-    redirect::Policy,
+    Method, Url,
+    blocking::RequestBuilder,
+    header::{HOST, ORIGIN, RANGE, SET_COOKIE},
 };
 use serde_json::{Value, json};
-use tempfile::TempDir;
-use tokio::sync::oneshot;
-
-type TestResult<T = ()> = Result<T, Box<dyn Error>>;
-
-/// El contenido del PDF decide lo que se averigua: el título, y si hay que esperar.
-struct ByContent;
-
-impl Extractor for ByContent {
-    fn extract(&self, pdf: &Path) -> Result<Extraction, ExtractorError> {
-        let content = fs::read_to_string(pdf)?;
-        let title = content.trim_start_matches("%PDF-1.4 ").to_owned();
-        if title.contains("lento") {
-            thread::sleep(Duration::from_secs(2));
-        }
-        let from_pdf = ItemData {
-            title: Some(title.to_uppercase()),
-            ..ItemData::new(ItemType::Article)
-        };
-        let from_crossref = ItemData {
-            title: Some(title.clone()),
-            authors: vec![Contributor::literal("Ana Paz")?],
-            doi: Doi::parse("10.1234/abc").ok(),
-            ..ItemData::new(ItemType::Article)
-        };
-        Ok(Extraction {
-            proposals: vec![
-                Proposal {
-                    source: Source::Crossref,
-                    data: from_crossref,
-                },
-                Proposal {
-                    source: Source::Pdf,
-                    data: from_pdf,
-                },
-            ],
-            text: format!("{title}: los relaves llevan mercurio"),
-            warnings: vec!["OpenAlex está saturado".into()],
-            incomplete: true,
-        })
-    }
-}
-
-/// La interfaz abierta sobre una biblioteca vacía, y alguien usándola.
-struct Bench {
-    folder: TempDir,
-    entry: String,
-    address: String,
-    cookie: String,
-    client: Client,
-    stop: Option<oneshot::Sender<()>>,
-    server: Option<thread::JoinHandle<()>>,
-}
 
 impl Bench {
-    fn start() -> TestResult<Self> {
-        Self::with(DriveConfig::default())
-    }
-
-    fn with(drive: DriveConfig) -> TestResult<Self> {
-        let folder = tempfile::tempdir()?;
-        let server = Server::bind(
-            &folder.path().join("Kento"),
-            Options {
-                port: 0,
-                extractor: Arc::new(ByContent),
-                session_file: folder.path().join("sesion.json"),
-                drive,
-            },
-        )?;
-        let entry = server.url().to_owned();
-        let address = entry.split("/?").next().ok_or("sin dirección")?.to_owned();
-        let (stop, stopped) = oneshot::channel();
-        let server = thread::spawn(move || {
-            let _ = server.run_until(async {
-                let _ = stopped.await;
-            });
-        });
-        let client = Client::builder().redirect(Policy::none()).build()?;
-        Ok(Self {
-            folder,
-            entry,
-            address,
-            cookie: String::new(),
-            client,
-            stop: Some(stop),
-            server: Some(server),
-        })
-    }
-
-    /// Como al abrir la dirección en el navegador.
-    fn enter(mut self) -> TestResult<Self> {
-        let response = self.client.get(&self.entry).send()?;
-        assert_eq!(response.status(), StatusCode::SEE_OTHER);
-        let cookie = response.headers()[SET_COOKIE].to_str()?;
-        assert!(cookie.contains("; HttpOnly; SameSite=Strict"), "{cookie}");
-        self.cookie = cookie.split(';').next().unwrap_or_default().to_owned();
-        Ok(self)
-    }
-
-    fn request(&self, method: Method, path: &str) -> RequestBuilder {
-        self.client
-            .request(method, format!("{}{path}", self.address))
-            .header("Cookie", &self.cookie)
-            .header(ORIGIN, &self.address)
-    }
-
-    /// Pide algo que tiene que salir bien.
-    fn ok(&self, request: RequestBuilder) -> TestResult<Value> {
-        let response = request.send()?;
-        let (status, body) = (response.status(), response.text()?);
-        assert!(status.is_success(), "{status}: {body}");
-        Ok(serde_json::from_str(&body).unwrap_or(Value::Null))
-    }
-
-    fn get(&self, path: &str) -> TestResult<Value> {
-        self.ok(self.request(Method::GET, path))
-    }
-
-    fn post(&self, path: &str) -> TestResult<Value> {
-        self.ok(self.request(Method::POST, path))
-    }
-
-    fn put(&self, path: &str, value: Value) -> TestResult<Value> {
-        self.ok(self.request(Method::PUT, path).json(&value))
-    }
-
-    /// Pide algo que no se puede, y devuelve el estado y la explicación.
-    fn refused(&self, request: RequestBuilder) -> TestResult<(u16, String)> {
-        let response = request.send()?;
-        let status = response.status().as_u16();
-        let body: Value = response.json()?;
-        Ok((
-            status,
-            body["error"].as_str().unwrap_or_default().to_owned(),
-        ))
-    }
-
-    fn add(&self, name: &str, title: &str) -> TestResult<Value> {
-        let request = self
-            .request(Method::POST, "/api/works")
-            .query(&[("name", name)]);
-        self.ok(request.body(format!("%PDF-1.4 {title}")))
-    }
-
     /// Pide iniciar sesión en Google y devuelve la página donde se da permiso.
     fn sign_in(&self, credentials: &str) -> TestResult<String> {
         let request = self.request(Method::POST, "/api/drive/login");
@@ -195,19 +46,6 @@ impl Bench {
             thread::sleep(Duration::from_millis(20));
         }
     }
-
-    fn library(&self) -> TestResult<Library> {
-        Ok(Library::open(&self.folder.path().join("Kento"))?)
-    }
-}
-
-impl Drop for Bench {
-    fn drop(&mut self) {
-        drop(self.stop.take());
-        if let Some(server) = self.server.take() {
-            let _ = server.join();
-        }
-    }
 }
 
 fn field<'a>(work: &'a Value, name: &str) -> &'a Value {
@@ -218,31 +56,36 @@ fn field<'a>(work: &'a Value, name: &str) -> &'a Value {
         .unwrap_or(&Value::Null)
 }
 
+fn status(request: RequestBuilder) -> TestResult<u16> {
+    Ok(request.send()?.status().as_u16())
+}
+
 #[test]
 fn only_whoever_opened_it_gets_in() -> TestResult {
-    fn status(request: RequestBuilder) -> TestResult<u16> {
-        Ok(request.send()?.status().as_u16())
-    }
-    let mut bench = Bench::start()?;
-    for path in ["/", "/api/works", "/app.js", "/?clave=otra", "/files/1"] {
-        let url = format!("{}{path}", bench.address);
-        assert_eq!(status(bench.client.get(url))?, 403, "{path}");
-    }
+    let bench = Bench::start()?;
+    let outside = |bench: &Bench| -> TestResult {
+        for path in [
+            "/",
+            "/api/works",
+            "/app.js",
+            "/files/1",
+            "/?clave=otra",
+            "/otra/",
+            "/otra/api/works",
+        ] {
+            let url = format!("{}{path}", bench.address);
+            assert_eq!(status(bench.client.get(url))?, 403, "{path}");
+        }
+        Ok(())
+    };
+    outside(&bench)?;
 
-    bench = bench.enter()?;
-    let bare = |path: &str| bench.client.get(format!("{}{path}", bench.address));
-    // La clave de entrada ya no abre: hace falta la cookie.
+    let bench = bench.enter()?;
+    assert!(bench.home.len() > 40, "se adivina: {}", bench.home);
+    // La clave de entrada ya no abre, y nadie más ha entrado.
     assert_eq!(status(bench.client.get(&bench.entry))?, 403);
-    // Y no una cualquiera con el mismo nombre.
-    let name = bench.cookie.split('=').next().unwrap_or_default();
-    let forged = bare("/api/works").header("Cookie", format!("{name}=otra"));
-    assert_eq!(status(forged)?, 403);
-    let again = bench
-        .client
-        .get(&bench.entry)
-        .header("Cookie", &bench.cookie)
-        .send()?;
-    assert_eq!(again.headers()[LOCATION], "/");
+    outside(&bench)?;
+
     let page = bench.request(Method::GET, "/").send()?;
     let policy = page.headers()["content-security-policy"]
         .to_str()?
@@ -251,23 +94,52 @@ fn only_whoever_opened_it_gets_in() -> TestResult {
         policy.contains("default-src 'none'") && !policy.contains("unsafe"),
         "{policy}"
     );
-    assert!(page.text()?.contains("<title>Kento</title>"));
+    let page = page.text()?;
+    assert!(page.contains("<title>Kento</title>"));
+    // Lo que carga la página está debajo de su misma dirección.
+    for file in ["app.js", "style.css", "icon.svg"] {
+        assert!(page.contains(&format!("=\"{file}\"")), "{file}");
+        assert_eq!(
+            status(bench.request(Method::GET, &format!("/{file}")))?,
+            200
+        );
+    }
+    let script = bench.request(Method::GET, "/app.js").send()?.text()?;
+    for outside in ["`/api", "`/files", "\"/api", "\"/files"] {
+        assert!(!script.contains(outside), "pide fuera de ella: {outside}");
+    }
+    Ok(())
+}
 
-    // Una web que apunte su propio nombre a este equipo, y otra que mande algo a escondidas.
-    let get = |host: &str| {
-        bare("/api/works")
-            .header("Cookie", &bench.cookie)
-            .header(HOST, host)
-    };
-    assert_eq!(status(get("malo.example"))?, 403);
-    let works = format!("{}/api/works?name=x.pdf", bench.address);
-    let post = || {
-        bench
-            .client
-            .post(&works)
-            .header("Cookie", &bench.cookie)
-            .body("%PDF-1.4 x")
-    };
+/// Una cookie le llegaría a cualquier programa que atienda en este equipo, en el puerto que sea.
+#[test]
+fn the_browser_keeps_nothing_it_could_tell_others() -> TestResult {
+    let bench = Bench::start()?;
+    let entry = bench.client.get(&bench.entry).send()?;
+    assert!(!entry.headers().contains_key(SET_COOKIE));
+    let bench = Bench::start()?.enter()?;
+    for path in ["/", "/app.js", "/api/works"] {
+        let response = bench.request(Method::GET, path).send()?;
+        assert!(!response.headers().contains_key(SET_COOKIE), "{path}");
+        assert_eq!(response.headers()["referrer-policy"], "no-referrer");
+        // Y otra web no puede ni cargarlo para saber si Kento está abierto.
+        assert_eq!(
+            response.headers()["cross-origin-resource-policy"],
+            "same-origin"
+        );
+    }
+    Ok(())
+}
+
+/// Una web que apunte su propio nombre a este equipo, y otra que mande algo a escondidas.
+#[test]
+fn other_webs_do_not_get_in_even_with_the_address() -> TestResult {
+    let bench = Bench::start()?.enter()?;
+    let from = |host: &str| bench.request(Method::GET, "/api/works").header(HOST, host);
+    assert_eq!(status(from("malo.example"))?, 403);
+
+    let works = format!("{}{}/api/works?name=x.pdf", bench.address, bench.home);
+    let post = || bench.client.post(&works).body("%PDF-1.4 x");
     assert_eq!(status(post())?, 403);
     for origin in ["https://malo.example", "http://127.0.0.1:1", "null"] {
         assert_eq!(status(post().header(ORIGIN, origin))?, 403, "{origin}");
@@ -531,6 +403,11 @@ fn the_google_docs_panel_can_be_copied() -> TestResult {
         code.contains("function onOpen()")
             && code.contains("const PANEL = String.raw`<!doctype html>")
     );
+    // Lleva la llave de esta biblioteca, la misma cada vez que se copia.
+    let key = BASE64_STANDARD.encode(bench.library()?.store().panel_key()?);
+    let key = format!("const KEY = '{key}';");
+    assert_eq!(code.matches(&key).count(), 1);
+    assert!(code.contains(&format!("const KENTO = 'http://127.0.0.1:{PANEL_PORT}';")));
 
     bench.add("a.pdf", "Relaves")?;
     bench.add("b.pdf", "Volcanes de Puno")?;
@@ -637,7 +514,7 @@ fn credentials(url: &str) -> String {
 #[test]
 fn one_can_always_sign_in_again() -> TestResult {
     let google = Google::start()?;
-    let bench = Bench::with(google.config())?.enter()?;
+    let bench = Bench::with(google.config(), free_port())?.enter()?;
     bench.add("a.pdf", "Relaves")?;
     let nothing = bench.refused(bench.request(Method::POST, "/api/drive/login"))?;
     let expected = "falta iniciar sesión en Google";

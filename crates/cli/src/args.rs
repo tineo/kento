@@ -4,6 +4,7 @@ use std::{ffi::OsString, path::PathBuf};
 
 use kento_core::{Field, ItemId, Source};
 use kento_export::Format;
+use kento_web::PANEL_PORT;
 use lexopt::Arg;
 
 use crate::text;
@@ -155,7 +156,13 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             Arg::Long("port") => {
                 let value = parser.value().map_err(|_| "falta el número de --port")?;
                 let number = value.to_str().and_then(|value| value.parse().ok());
-                options.port = Some(number.ok_or("--port es un número, como 8080")?);
+                let number = number.ok_or("--port es un número, como 8080")?;
+                if number == PANEL_PORT {
+                    return Err(format!(
+                        "el puerto {PANEL_PORT} es el del panel de Google Docs: elige otro"
+                    ));
+                }
+                options.port = Some(number);
             }
             Arg::Long("browser") => {
                 let name = parser.value().map_err(|_| "falta el nombre de --browser")?;
@@ -529,6 +536,10 @@ mod tests {
             ("ui 3", "se usa así: kento ui"),
             ("ui --port", "falta el número de --port"),
             ("ui --port mil", "--port es un número, como 8080"),
+            (
+                "ui --port 5686",
+                "el puerto 5686 es el del panel de Google Docs: elige otro",
+            ),
             ("list --port 8080", "«list» no tiene la opción --port"),
             ("ui --browser", "falta el nombre de --browser"),
             (

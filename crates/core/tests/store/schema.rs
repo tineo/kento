@@ -26,6 +26,20 @@ fn a_library_is_still_there_after_reopening() -> TestResult {
     Ok(())
 }
 
+/// Con ella se cifran las obras para sus paneles de Google Docs, también desde otro equipo.
+#[test]
+fn each_library_has_its_own_panel_key() -> TestResult {
+    let disk = OnDisk::new()?;
+    let key = disk.store()?.panel_key()?;
+    assert_eq!(disk.store()?.panel_key()?, key, "al abrirla otra vez");
+
+    let copy = disk.path().with_file_name("copia.db");
+    disk.store()?.snapshot(&copy)?;
+    assert_eq!(Store::open(&copy)?.panel_key()?, key, "en su respaldo");
+    assert_ne!(Store::open_in_memory()?.panel_key()?, key, "en otra");
+    Ok(())
+}
+
 /// Una base creada con la primera versión, ya con datos dentro.
 #[test]
 fn an_older_library_is_upgraded_without_losing_data() -> TestResult {

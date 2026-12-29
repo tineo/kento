@@ -66,8 +66,8 @@ Todo queda en `~/Kento`: una copia de cada PDF y la base de datos. Los originale
 ## Citar en Google Docs
 
 Un panel dentro de tu documento pone la cita donde está el cursor, en APA 7 o APA 6, y escribe la
-bibliografía con lo que hayas citado. No hacen falta credenciales: se copia un código de Kento y se
-pega una vez en el documento. [Cómo se usa](docs/google-docs.md).
+bibliografía con lo que hayas citado. No hacen falta credenciales: se copia un código de Kento, se pega
+una vez en el documento, y desde ahí el panel trae tus obras. [Cómo se usa](docs/google-docs.md).
 
 ![El panel de Kento, a la derecha de un documento de ejemplo con dos citas y su bibliografía](docs/panel.webp)
 

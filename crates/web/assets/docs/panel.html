@@ -64,6 +64,8 @@
 <body>
 <main id="bring" hidden>
   <h1>Trae tus obras</h1>
+  <button type="button" class="primary" id="from-kento">Traer de Kento</button>
+  <p>Kento tiene que estar abierto en este equipo. Si no puede ser, cópialas:</p>
   <ol>
     <li>En Kento, abre <b>Google Docs</b> y pulsa <b>Copiar mis obras</b>.</li>
     <li>Pégalas aquí:</li>
@@ -94,6 +96,12 @@
   // Va dentro del código que se pega en Apps Script, entre acentos graves: aquí no puede haber
   // ninguno, ni dólares seguidos de una llave.
 
+  /** Donde Kento atiende a este panel. */
+  const KENTO = 'http://127.0.0.1:5686';
+
+  /** La llave con la que se cifran las obras de la biblioteca de la que salió este código. */
+  const KEY = '{llave}';
+
   /** Cuántas obras se enseñan a la vez. */
   const SHOWN = 50;
 
@@ -101,6 +109,9 @@
   let panel = { edition: 'apa7', works: [] };
   let open = null;
   let busy = false;
+  let kento = null;
+  let ticket = '';
+  let retry;
 
   /** Crea un elemento. El texto va siempre como texto, nunca como HTML. */
   function h(tag, props, ...children) {
@@ -149,7 +160,7 @@
     document.querySelector('[name=edition][value=' + panel.edition + ']').checked = true;
     say('');
     if (some) list();
-    else $('paste').focus();
+    else $('from-kento').focus();
   }
 
   function list() {
@@ -216,12 +227,45 @@
   // Traerlas de Kento ----------------------------------------------------------------------------
 
   function bring(text) {
+    clearTimeout(retry);
+    if (busy) {
+      // Se aceptó en la ventana de Kento mientras el documento estaba con otra cosa.
+      retry = setTimeout(bring, 300, text);
+      return;
+    }
     $('paste').value = '';
     ask('Guardando tus obras…', 'saveWorks', [text], (next) => {
       show(next);
       if (next.works.length) say(next.works.length === 1 ? 'Ya puedes citar tu obra.' : 'Ya puedes citar tus ' + next.works.length + ' obras.');
     });
   }
+
+  // Google no deja que el panel le pida nada a este equipo, pero sí que abra una ventana de Kento.
+  // En ella se pregunta, y es ella la que manda las obras.
+  $('from-kento').addEventListener('click', () => {
+    if (kento) kento.close();
+    ticket = crypto.randomUUID();
+    kento = window.open(KENTO + '/google-docs?' + ticket, '_blank', 'popup,width=480,height=320');
+    if (kento) say('Sigue en la ventana de Kento. Si no carga, ejecuta «kento ui» y vuelve a pulsar.');
+    else say('El navegador no dejó abrir la ventana de Kento. Permite aquí las ventanas emergentes, o copia tus obras.', true);
+  });
+
+  /** Descifra unas obras. Solo puede con las de la biblioteca de este panel, y si las acaba de pedir. */
+  async function unseal(sealed) {
+    const bytes = (text) => Uint8Array.from(atob(text), (letter) => letter.charCodeAt(0));
+    const key = await crypto.subtle.importKey('raw', bytes(KEY), 'AES-GCM', false, ['decrypt']);
+    const data = bytes(sealed);
+    const how = { name: 'AES-GCM', iv: data.slice(0, 12), additionalData: new TextEncoder().encode(ticket) };
+    return new TextDecoder().decode(await crypto.subtle.decrypt(how, key, data.slice(12)));
+  }
+
+  window.addEventListener('message', async ({ source, origin, data }) => {
+    if (source !== kento || origin !== KENTO) return;
+    kento.close();
+    const works = await unseal(data).catch(() => null);
+    if (works) bring(works);
+    else say('Kento tiene abierta otra biblioteca. Ciérralo y abre la de este documento. O, para usar esa, copia otra vez el código en «Google Docs», dentro de Kento, y ponlo aquí.', true);
+  });
 
   // Lo que copia Kento se puede pegar en cualquier parte del panel, sin pulsar «Traer obras».
   document.addEventListener('paste', (event) => {
@@ -234,7 +278,7 @@
   $('renew').addEventListener('click', () => {
     $('bring').hidden = false;
     $('library').hidden = true;
-    $('paste').focus();
+    $('from-kento').focus();
   });
   $('cancel').addEventListener('click', () => {
     $('bring').hidden = true;

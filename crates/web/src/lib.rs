@@ -4,6 +4,7 @@
 //! falta la clave que lleva [`Server::url`], que vale una sola vez.
 
 mod api;
+mod door;
 mod drive;
 mod error;
 mod guard;
@@ -30,12 +31,16 @@ pub const DOCS_PANEL: &str = concat!(
     "`;\n"
 );
 
+/// Donde el panel busca a Kento. Son las teclas de KNTO en un teléfono.
+pub const PANEL_PORT: u16 = 5686;
+
 /// Lo que comparten todas las peticiones.
 struct App {
     root: PathBuf,
     /// Uno para todos: así respeta el ritmo que pide cada servicio.
     extractor: Arc<dyn Extractor + Send + Sync>,
     guard: guard::Guard,
+    panel_port: u16,
     drive: drive::Connection,
 }
 
@@ -43,6 +48,9 @@ struct App {
 pub struct Options {
     /// Cero para que lo elija el sistema.
     pub port: u16,
+    /// Donde lo busca el panel de Google Docs: [`PANEL_PORT`]. Si está ocupado, se espera a que
+    /// se libre.
+    pub panel_port: u16,
     pub extractor: Arc<dyn Extractor + Send + Sync>,
     /// Dónde se guarda la sesión de Google.
     pub session_file: PathBuf,
@@ -76,6 +84,7 @@ impl Server {
                 root: root.to_owned(),
                 extractor: options.extractor,
                 guard,
+                panel_port: options.panel_port,
                 drive: drive::Connection {
                     session_file: options.session_file,
                     config: options.drive,
@@ -112,6 +121,7 @@ impl Server {
             let serving = axum::serve(listener, api::router(Arc::clone(&self.app)));
             tokio::select! {
                 result = serving => result,
+                result = door::serve(Arc::clone(&self.app)) => result,
                 () = stop => Ok(()),
             }
         });

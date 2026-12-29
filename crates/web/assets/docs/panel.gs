@@ -61,7 +61,7 @@ function saveWorks(text) {
     works.push(...needed.map((work) => ({ ...work, gone: true })));
   }
   if (!saveLibrary_(edition, works)) {
-    return { problem: 'Son demasiadas obras para guardarlas en un documento. En Kento, copia solo las confirmadas.' };
+    return { problem: 'Son demasiadas obras para guardarlas en un documento. Trae solo las confirmadas.' };
   }
   return readPanel();
 }

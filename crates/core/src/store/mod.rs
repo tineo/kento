@@ -32,6 +32,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../../migrations/0002_proposals.sql"),
     include_str!("../../migrations/0003_distinct_items.sql"),
     include_str!("../../migrations/0004_database_copy.sql"),
+    include_str!("../../migrations/0005_docs_panel.sql"),
 ];
 
 /// La biblioteca: items, archivos, colecciones, etiquetas y búsqueda.
@@ -67,6 +68,12 @@ impl Store {
         conn.busy_timeout(Duration::from_secs(5))?;
         migrate(&mut conn)?;
         Ok(Self { conn })
+    }
+
+    /// La llave que llevan los paneles de Google Docs de esta biblioteca.
+    pub fn panel_key(&self) -> Result<[u8; 32], StoreError> {
+        let key = "SELECT key FROM docs_panel";
+        Ok(self.conn.query_row(key, [], |row| row.get(0))?)
     }
 
     /// Toda escritura pasa por aquí: o se guarda entera, con el índice de

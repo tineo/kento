@@ -1493,6 +1493,7 @@ fn a_large_library_fits_or_is_refused() -> TestResult {
     let answer = docs.run(&library(600, 1000))?;
     let problem = answer["problem"].as_str().unwrap_or_default();
     assert!(problem.starts_with("Son demasiadas obras"), "{answer}");
+    assert!(problem.ends_with("Trae solo las confirmadas."), "{answer}");
     assert_eq!(docs.run("readPanel().works.length")?, 300);
 
     // Al traer menos, las de antes no se quedan ocupando sitio.

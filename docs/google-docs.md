@@ -52,12 +52,20 @@ Tus obras, tus citas y la bibliografía se quedan como estaban.
 
 ## Llevar tus obras al panel
 
-1. En Kento, abre **Google Docs** y pulsa **Copiar mis obras**.
-2. Haz clic en el panel, en cualquier parte, y pégalas con ⌘V o Ctrl+V.
+Con Kento abierto en tu equipo, da igual en qué navegador:
 
-Quedan guardadas en el documento. Repítelo cuando añadas o corrijas alguna.
+1. En el panel, pulsa **Traer de Kento**. Se abre una ventana pequeña de Kento.
+2. Elige en ella si van todas tus obras o solo las confirmadas. La ventana se cierra sola.
+
+Quedan guardadas en el documento. Cuando añadas o corrijas alguna, pulsa **Traer obras**, abajo en el
+panel, y repítelo.
 
 Las que aún no confirmaste salen como *sin confirmar*. Conviene revisarlas antes de citarlas.
+
+Si Kento está en otro equipo, copia las obras y pégalas:
+
+1. En Kento, abre **Google Docs** y pulsa **Copiar mis obras**.
+2. Haz clic en el panel, en cualquier parte, y pégalas con ⌘V o Ctrl+V.
 
 ## Citar
 
@@ -96,9 +104,9 @@ interlineado: las referencias nuevas salen igual que las que ya hay.
 
 ## Corregir algo
 
-**Un dato de una obra**, como un apellido o el año: corrígelo en Kento, copia otra vez tus obras,
-pégalas en el panel y pulsa **Actualizar bibliografía**. Cambia en todas partes, y solo lo que haga
-falta: los comentarios que te hayan hecho en una cita o en una referencia se quedan.
+**Un dato de una obra**, como un apellido o el año: corrígelo en Kento, lleva otra vez tus obras al
+panel y pulsa **Actualizar bibliografía**. Cambia en todas partes, y solo lo que haga falta: los
+comentarios que te hayan hecho en una cita o en una referencia se quedan.
 
 **El título en mayúsculas.** Kento lo escribe como lo tengas en la biblioteca. APA lo pide como en
 una frase normal, así que conviene corregirlo allí.
@@ -113,7 +121,12 @@ vuelva a llevarla Kento, bórrala y cita de nuevo.
 
 - Cada cita enlaza con su obra: su DOI, su repositorio o, si no tiene, una búsqueda en Google
   Académico. No se nota al leer. Kento reconoce sus citas por ese enlace, así que no lo quites.
-- En un documento caben unas 1700 obras. Si tienes más, usa **Copiar solo las confirmadas**.
+- En un documento caben unas 1700 obras. Si tienes más, lleva solo las confirmadas.
+- **Traer de Kento** pregunta antes de llevar nada. Si su ventana se abre sin que la hayas pedido,
+  ciérrala.
+- Van cifradas con una llave que está en tu biblioteca y en el código que pegaste en el documento, así
+  que solo las entiende tu panel. Quien pueda editar el documento puede ver ese código: por
+  eso la ventana pregunta.
 - El panel funciona en el navegador del ordenador, no en la aplicación del móvil. Las citas ya puestas
   se ven en todas partes.
 - Encuentra las citas del texto, las tablas y las notas al pie, pero no las de los encabezados ni
@@ -134,6 +147,17 @@ puede editar en Google Docs, pero
 **No aparece el menú Kento.** Recarga la página y espera unos segundos. Si sigue sin salir, abre
 **Extensiones → Apps Script** en ese mismo documento y comprueba que el código está pegado entero
 y guardado.
+
+**«Traer de Kento» no abre nada.** El navegador habrá bloqueado la ventana. Permite las ventanas
+emergentes en esa página, o copia las obras y pégalas.
+
+**La ventana de Kento no carga.** Kento está cerrado, u otro programa usa el puerto 5686. Ejecuta
+`kento ui` y vuelve a pulsar **Traer de Kento**. Tiene que ser la versión 0.5.0 o posterior.
+
+**«Kento tiene abierta otra biblioteca».** Cada panel trae las obras de la biblioteca de la que se
+copió su código. Si tienes dos Kento abiertos, contesta el primero: ciérralos con Ctrl-C y abre solo
+el de ese documento. Si el panel viene de una copia que te pasó otra persona, o empezaste una
+biblioteca nueva, [pon el código de la tuya](#poner-al-día-el-panel).
 
 **«Google no lo hizo».** Suele pasar con varias cuentas de Google abiertas en el mismo navegador: el
 panel se confunde de cuenta. Abre el documento en una ventana privada y entra solo con la suya.

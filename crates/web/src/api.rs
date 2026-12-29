@@ -11,6 +11,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
+use base64::{Engine, prelude::BASE64_STANDARD};
 use http_body_util::BodyExt;
 use kento_core::{Field, FileId, Ingested, ItemFilter, ItemId, Library, Source, StoreError};
 use kento_export::Format;
@@ -27,14 +28,14 @@ use crate::{
     views::{Info, Pair, Work, WorkDetail},
 };
 
-type Result<T> = std::result::Result<T, Refusal>;
-type Shared = State<Arc<App>>;
+pub(crate) type Result<T> = std::result::Result<T, Refusal>;
+pub(crate) type Shared = State<Arc<App>>;
 
 /// Cuántos resultados de una búsqueda se mandan.
 const HITS: u32 = 100;
 
 pub(crate) fn router(app: Arc<App>) -> Router {
-    Router::new()
+    let inside = Router::new()
         .route("/", get(|| page(INDEX)))
         .route("/app.js", get(|| page(SCRIPT)))
         .route("/style.css", get(|| page(STYLE)))
@@ -58,7 +59,9 @@ pub(crate) fn router(app: Arc<App>) -> Router {
             post(drive::login).delete(drive::cancel_login),
         )
         .route("/api/drive/backup", post(drive::backup))
-        .route("/api/drive/download", post(drive::download))
+        .route("/api/drive/download", post(drive::download));
+    Router::new()
+        .nest(app.guard.home(), inside)
         .layer(middleware::from_fn_with_state(
             Arc::clone(&app),
             guard::check,
@@ -66,7 +69,7 @@ pub(crate) fn router(app: Arc<App>) -> Router {
         .with_state(app)
 }
 
-type Page = (&'static str, &'static str);
+pub(crate) type Page = (&'static str, &'static str);
 
 const INDEX: Page = (
     "text/html; charset=utf-8",
@@ -76,13 +79,13 @@ const SCRIPT: Page = (
     "text/javascript; charset=utf-8",
     include_str!("../assets/app.js"),
 );
-const STYLE: Page = (
+pub(crate) const STYLE: Page = (
     "text/css; charset=utf-8",
     include_str!("../assets/style.css"),
 );
 const ICON: Page = ("image/svg+xml", include_str!("../assets/icon.svg"));
 
-async fn page((kind, content): Page) -> impl IntoResponse {
+pub(crate) async fn page((kind, content): Page) -> impl IntoResponse {
     ([(header::CONTENT_TYPE, kind)], content)
 }
 
@@ -314,21 +317,29 @@ async fn export(State(app): Shared, Json(chosen): Json<Chosen>) -> Result<Json<R
 #[derive(Serialize)]
 struct DocsPanel {
     /// El código que se pega en el documento.
-    code: &'static str,
+    code: String,
     /// Las obras que se llevan al panel, en el JSON que entiende.
     works: String,
 }
 
 async fn google_docs(State(app): Shared) -> Result<Json<DocsPanel>> {
     with_library(app, |_, library| {
-        let items = library.store().list_items(&ItemFilter::default())?;
-        let items: Vec<ItemId> = items.into_iter().map(|item| item.id).collect();
+        let key = BASE64_STANDARD.encode(library.store().panel_key()?);
+        let (_, works) = works_for_docs(library, &ItemFilter::default())?;
         Ok(Json(DocsPanel {
-            code: DOCS_PANEL,
-            works: kento_export::export(library.store(), &items, Format::Apa)?.text,
+            code: DOCS_PANEL.replace("{llave}", &key),
+            works,
         }))
     })
     .await
+}
+
+/// Cuántas son, y ellas en el JSON que entiende el panel.
+pub(crate) fn works_for_docs(library: &Library, filter: &ItemFilter) -> Result<(usize, String)> {
+    let items = library.store().list_items(filter)?;
+    let items: Vec<ItemId> = items.into_iter().map(|item| item.id).collect();
+    let works = kento_export::export(library.store(), &items, Format::Apa)?.text;
+    Ok((items.len(), works))
 }
 
 async fn duplicates(State(app): Shared) -> Result<Json<Vec<Pair>>> {

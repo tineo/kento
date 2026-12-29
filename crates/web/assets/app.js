@@ -25,10 +25,11 @@ const plural = (count, one, many) => `${count.toLocaleString("es")} ${count === 
 async function api(path, options) {
   let response;
   try {
-    response = await fetch(`/api/${path}`, options);
+    response = await fetch(`api/${path}`, options);
   } catch {
     throw new Error("Kento está cerrado. Vuelve a ejecutar «kento ui» en la terminal.");
   }
+  if (response.status === 403) throw new Error("Kento se volvió a abrir. Usa la pestaña nueva.");
   if (response.status === 202 || response.status === 204) return null;
   const answer = await response.json().catch(() => ({ error: "Kento no contestó como se esperaba" }));
   if (!response.ok) throw new Error(sentence(answer.error));
@@ -201,7 +202,7 @@ function renderPdf() {
   const file = state.open && pdfOf(state.open);
   $("library").classList.toggle("with-pdf", Boolean(file));
   $("pdf").hidden = !file;
-  $("pdf").replaceChildren(...(file ? [h("iframe", { src: `/files/${file.id}#navpanes=0&view=FitH`, title: `PDF: ${file.name}` })] : []));
+  $("pdf").replaceChildren(...(file ? [h("iframe", { src: `files/${file.id}#navpanes=0&view=FitH`, title: `PDF: ${file.name}` })] : []));
 }
 
 function renderDetail() {
@@ -228,7 +229,7 @@ function renderDetail() {
           : h("button", { type: "button", className: "primary", onclick: () => change("confirm", "Obra confirmada") }, "Confirmar"),
         h("button", { type: "button", onclick: () => cite(work) }, "Citar"),
         h("button", { type: "button", onclick: (event) => refresh(event.currentTarget) }, "Volver a preguntar"),
-        pdf && h("a", { className: "button open-pdf", href: `/files/${pdf.id}`, target: "_blank" }, "Abrir el PDF")),
+        pdf && h("a", { className: "button open-pdf", href: `files/${pdf.id}`, target: "_blank" }, "Abrir el PDF")),
       renderMatches(work),
       work.fields.filter(matters).map(renderField),
       renderMore(work.fields.filter((field) => !matters(field))),
@@ -421,7 +422,7 @@ function renderFiles(work) {
     h("ul", null, work.files.map((file) => {
       const backup = file.problem ? `sin respaldar: ${file.problem}` : file.backed_up ? "respaldado en Drive" : "sin respaldar";
       return h("li", null,
-        file.here ? h("a", { href: `/files/${file.id}`, target: "_blank" }, file.name) : file.name,
+        file.here ? h("a", { href: `files/${file.id}`, target: "_blank" }, file.name) : file.name,
         h("span", { className: "hint" }, `${(file.size / 1e6).toLocaleString("es", { maximumFractionDigits: 1 })} MB · ${file.here ? backup : "no está en este equipo"}`));
     })));
 }
@@ -647,6 +648,7 @@ async function openDocs() {
         h("li", null, "Vuelve al documento y recarga la página. Junto a «Ayuda» aparece el menú ", h("b", null, "Kento"), ": elige ", h("b", null, "Abrir el panel"), ". La primera vez, Google te pide permiso, y es solo para ese documento.")),
       h("p", { className: "hint" }, "Si ya tenía el panel, haz lo mismo para ponerlo al día. Tus obras y tus citas se quedan.")),
     step("Lleva tus obras al panel", "Cada vez que añadas o corrijas alguna",
+      total > 0 && h("p", null, "En el panel, pulsa ", h("b", null, "Traer de Kento"), " y acepta en la ventana que se abre. Si no puede ser, cópialas:"),
       total === 0
         ? h("p", null, "Todavía no tienes ninguna. Añade primero algún PDF.")
         : h("ol", null,

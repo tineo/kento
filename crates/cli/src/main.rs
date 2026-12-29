@@ -17,7 +17,7 @@ use std::{
 };
 
 use args::{Args, Command};
-use kento_web::{Options, Server};
+use kento_web::{Options, PANEL_PORT, Server};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 
@@ -86,6 +86,7 @@ fn ui(root: &Path, port: u16, browser: Option<OsString>, out: &mut dyn Write) ->
         root,
         Options {
             port,
+            panel_port: PANEL_PORT,
             extractor: Arc::new(works::online()?),
             session_file: drive::session_file()?,
             drive: drive::config(),
