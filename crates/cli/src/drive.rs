@@ -1,7 +1,9 @@
 //! Las órdenes de Google Drive.
 
 use std::{
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
     io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
     time::Duration,
@@ -10,12 +12,12 @@ use std::{
 use kento_core::{FileRecord, Library};
 use kento_drive_sync::{Drive, DriveConfig, DriveError, GoogleApp, Progress, Session};
 
-use crate::{Result, text, works};
+use crate::{Result, outside, text};
 
 /// Cuánto esperar a que alguien dé permiso en el navegador.
 const PATIENCE: Duration = Duration::from_secs(5 * 60);
 
-pub fn login(credentials: &Path, out: &mut dyn Write) -> Result {
+pub fn login(credentials: &Path, browser: Option<OsString>, out: &mut dyn Write) -> Result {
     let json = fs::read_to_string(credentials)
         .map_err(|error| format!("no se pudo leer «{}»: {error}", credentials.display()))?;
     let sign_in = GoogleApp::from_json(&json)?.sign_in()?;
@@ -25,8 +27,7 @@ pub fn login(credentials: &Path, out: &mut dyn Write) -> Result {
         sign_in.url()
     )?;
     out.flush()?;
-    // Sin navegador, queda la dirección.
-    let _ = works::open_outside(sign_in.url().as_ref());
+    outside::browse(sign_in.url(), browser);
     sign_in.wait(PATIENCE)?.save(&session_file()?)?;
     writeln!(out, "Sesión iniciada. Ya puedes usar `kento backup`.")?;
     Ok(())

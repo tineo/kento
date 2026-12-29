@@ -15,6 +15,12 @@ use std::{
     path::PathBuf,
     process::{Command, Stdio},
 };
+#[cfg(target_os = "linux")]
+use std::{
+    os::unix::{fs::PermissionsExt, process::CommandExt},
+    thread,
+    time::Duration,
+};
 
 use google::Google;
 use reqwest::Url;
@@ -48,7 +54,8 @@ impl Terminal {
             .args(line)
             .current_dir(self.home.path())
             .env("HOME", self.home.path())
-            .env_remove("KENTO_LIBRARY");
+            .env_remove("KENTO_LIBRARY")
+            .env_remove("KENTO_BROWSER");
         command
     }
 
@@ -319,18 +326,157 @@ fn the_interface_opens_and_closes() -> TestResult {
         .stdout(Stdio::piped())
         .spawn()?;
     let mut output = BufReader::new(child.stdout.take().ok_or("sin salida")?);
+    enter(&address(&mut output)?)?;
+    assert!(terminal.home.path().join("Kento/kento.db").exists());
+
+    kill(&["-INT", &child.id().to_string()])?;
+    assert!(child.wait()?.success(), "Ctrl-C no es un error");
+    Ok(())
+}
+
+/// Se abre en el navegador que se diga, y cerrar Kento no cierra ese navegador.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_browser_can_be_chosen() -> TestResult {
+    let terminal = Terminal::new()?;
+    let browsers = Browsers::new(&terminal, &["xdg-open", "google-chrome", "firefox", "raro"])?;
+    for (line, variable, expected) in [
+        (&["ui"][..], "", "xdg-open"),
+        (&["ui", "--browser", "chrome"], "", "google-chrome"),
+        (&["ui"], "firefox", "firefox"),
+        (&["ui", "--browser", "Firefox"], "chrome", "firefox"),
+        (&["ui", "--browser", "raro"], "", "raro"),
+    ] {
+        let mut child = terminal
+            .command(line)
+            .env("PATH", &browsers.folder)
+            .env("KENTO_BROWSER", variable)
+            .stdout(Stdio::piped())
+            .process_group(0)
+            .spawn()?;
+        let mut output = BufReader::new(child.stdout.take().ok_or("sin salida")?);
+        let address = address(&mut output)?;
+        let (browser, opened) = browsers.wait(expected)?;
+        assert_eq!(opened, address, "{line:?} con «{variable}»");
+        enter(&opened)?;
+
+        // En una terminal, Ctrl-C le llega a todo el grupo.
+        kill(&["-INT", "--", &format!("-{}", child.id())])?;
+        assert!(child.wait()?.success(), "Ctrl-C no es un error");
+        assert!(kill(&["-0", &browser])?, "se cerró también {expected}");
+        kill(&[&browser])?;
+    }
+    Ok(())
+}
+
+/// Si ese navegador no está, lo dice y sigue: la dirección vale para cualquier otro.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_unknown_browser_is_not_the_end() -> TestResult {
+    let terminal = Terminal::new()?;
+    let browsers = Browsers::new(&terminal, &["xdg-open"])?;
+    let mut child = terminal
+        .command(&["ui", "--browser", "chrome"])
+        .env("PATH", &browsers.folder)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut output = BufReader::new(child.stdout.take().ok_or("sin salida")?);
+    let address = address(&mut output)?;
+    let mut errors = BufReader::new(child.stderr.take().ok_or("sin errores")?);
+    let mut error = String::new();
+    errors.read_line(&mut error)?;
+    assert_contains(
+        &error,
+        &["kento: no se encuentra el programa «google-chrome»"],
+    );
+    enter(&address)?;
+    kill(&["-INT", &child.id().to_string()])?;
+    assert!(child.wait()?.success());
+    Ok(())
+}
+
+/// El permiso de Google también se da en el navegador que se diga.
+#[cfg(target_os = "linux")]
+#[test]
+fn signing_in_uses_the_chosen_browser() -> TestResult {
+    let terminal = Terminal::new()?;
+    let browsers = Browsers::new(&terminal, &["xdg-open", "firefox"])?;
+    credentials(&terminal, "http://127.0.0.1:9")?;
+    let mut child = terminal
+        .command(&["login", "credenciales.json", "--browser", "firefox"])
+        .env("PATH", &browsers.folder)
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut output = BufReader::new(child.stdout.take().ok_or("sin salida")?);
+    let address = address(&mut output)?;
+    let (browser, opened) = browsers.wait("firefox")?;
+    assert_eq!(opened, address);
+    child.kill()?;
+    child.wait()?;
+    kill(&[&browser])?;
+    Ok(())
+}
+
+/// Unos navegadores de mentira. Apuntan su número de proceso y la dirección que les dan, y se
+/// quedan abiertos.
+#[cfg(target_os = "linux")]
+struct Browsers {
+    folder: PathBuf,
+}
+
+#[cfg(target_os = "linux")]
+impl Browsers {
+    fn new(terminal: &Terminal, names: &[&str]) -> TestResult<Self> {
+        let folder = terminal.home.path().join("programas");
+        fs::create_dir(&folder)?;
+        for name in names {
+            let path = folder.join(name);
+            fs::write(
+                &path,
+                "#!/bin/sh\necho \"$$ $1\" > \"$0.visto\"\nexec /bin/sleep 60\n",
+            )?;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(Self { folder })
+    }
+
+    /// Espera a que abran ese, y a ninguno más.
+    fn wait(&self, name: &str) -> TestResult<(String, String)> {
+        let seen = self.folder.join(format!("{name}.visto"));
+        for _ in 0..100 {
+            let text = fs::read_to_string(&seen).unwrap_or_default();
+            if let Some((process, address)) = text.trim_end().split_once(' ') {
+                fs::remove_file(&seen)?;
+                let others = fs::read_dir(&self.folder)?
+                    .flatten()
+                    .filter(|file| file.path().extension().is_some());
+                assert_eq!(others.count(), 0, "se abrió algún otro");
+                return Ok((process.to_owned(), address.to_owned()));
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        Err(format!("no se abrió «{name}»").into())
+    }
+}
+
+/// La dirección que da en la terminal para el navegador.
+fn address(output: &mut impl BufRead) -> TestResult<String> {
     let mut line = String::new();
     while !line.starts_with("http") {
         line.clear();
         assert!(output.read_line(&mut line)? > 0, "no dio ninguna dirección");
     }
-    let address = Url::parse(line.trim())?;
-    let mut stream = TcpStream::connect((
-        address.host_str().ok_or("sin equipo")?,
-        address.port().ok_or("sin puerto")?,
-    ))?;
-    let key = address.query().ok_or("sin clave")?;
+    Ok(line.trim().to_owned())
+}
+
+/// Entra con esa dirección, como haría el navegador.
+#[cfg(unix)]
+fn enter(address: &str) -> TestResult {
+    let address = Url::parse(address)?;
     let host = address.authority();
+    let key = address.query().ok_or("sin clave")?;
+    let mut stream = TcpStream::connect(host)?;
     write!(
         stream,
         "GET /?{key} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
@@ -338,14 +484,17 @@ fn the_interface_opens_and_closes() -> TestResult {
     let mut answer = String::new();
     stream.read_to_string(&mut answer)?;
     assert!(answer.starts_with("HTTP/1.1 303"), "{answer}");
-    assert!(terminal.home.path().join("Kento/kento.db").exists());
-
-    let stopped = Command::new("kill")
-        .args(["-INT", &child.id().to_string()])
-        .status()?;
-    assert!(stopped.success());
-    assert!(child.wait()?.success(), "Ctrl-C no es un error");
     Ok(())
+}
+
+/// Manda una señal, y dice si había a quién.
+#[cfg(unix)]
+fn kill(line: &[&str]) -> TestResult<bool> {
+    let status = Command::new("kill")
+        .args(line)
+        .stderr(Stdio::null())
+        .status()?;
+    Ok(status.success())
 }
 
 /// Como en `kento list | head`: que nadie siga leyendo no es un error.
@@ -490,18 +639,21 @@ fn a_library_goes_to_drive_and_comes_back() -> TestResult {
     Ok(())
 }
 
-/// Inicia sesión haciendo también de navegador.
-fn login(terminal: &Terminal, google: &Google) -> TestResult {
+/// Las credenciales de una aplicación de Google, como las que se descargan.
+fn credentials(terminal: &Terminal, google: &str) -> TestResult {
     let app = json!({"installed": {
         "client_id": "app",
         "client_secret": "secreto",
-        "auth_uri": format!("{}/auth", google.url),
-        "token_uri": format!("{}/token", google.url),
+        "auth_uri": format!("{google}/auth"),
+        "token_uri": format!("{google}/token"),
     }});
-    fs::write(
-        terminal.home.path().join("credenciales.json"),
-        app.to_string(),
-    )?;
+    let path = terminal.home.path().join("credenciales.json");
+    Ok(fs::write(path, app.to_string())?)
+}
+
+/// Inicia sesión haciendo también de navegador.
+fn login(terminal: &Terminal, google: &Google) -> TestResult {
+    credentials(terminal, &google.url)?;
     // Sin PATH no encuentra un navegador que abrir de verdad.
     let mut child = terminal
         .command(&["login", "credenciales.json"])
@@ -509,13 +661,7 @@ fn login(terminal: &Terminal, google: &Google) -> TestResult {
         .stdout(Stdio::piped())
         .spawn()?;
     let mut output = BufReader::new(child.stdout.take().ok_or("sin salida")?);
-    let mut line = String::new();
-    while !line.starts_with("http") {
-        line.clear();
-        assert!(output.read_line(&mut line)? > 0, "no dio ninguna dirección");
-    }
-
-    let url = Url::parse(line.trim())?;
+    let url = Url::parse(&address(&mut output)?)?;
     let param = |name: &str| -> TestResult<String> {
         let mut pairs = url.query_pairs();
         let value = pairs.find_map(|(key, value)| (key == name).then(|| value.into_owned()));

@@ -2,10 +2,8 @@
 
 use std::{
     env,
-    ffi::OsStr,
     io::{self, BufRead, IsTerminal, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
 };
 
 use kento_core::{
@@ -15,7 +13,7 @@ use kento_core::{
 use kento_export::Format;
 use kento_extractor::{PdfExtractor, Poppler, Services, ServicesConfig};
 
-use crate::{Result, args::Selection, text};
+use crate::{Result, args::Selection, outside, text};
 
 /// Abre la biblioteca, que tiene que existir: una ruta mal escrita no debe crear otra.
 pub fn library(root: &Path) -> Result<Library> {
@@ -283,25 +281,8 @@ pub fn open(library: &Library, item: ItemId, out: &mut dyn Write) -> Result {
         if !path.exists() {
             return Err("ese PDF no está en este equipo: `kento restore` lo baja de Drive".into());
         }
-        open_outside(path.as_os_str())?;
+        outside::open(path.as_os_str())?;
     }
-    Ok(())
-}
-
-/// Abre un archivo o una dirección con el programa que corresponda.
-pub fn open_outside(target: &OsStr) -> Result {
-    let program = if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    Command::new(program)
-        .arg(target)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|error| format!("no se pudo abrir con «{program}»: {error}"))?;
     Ok(())
 }
 

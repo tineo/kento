@@ -24,6 +24,11 @@ Si ya tienes el panel en un documento,
 [cámbialo por el nuevo](https://github.com/tineo/kento/blob/main/docs/google-docs.md#poner-al-día-el-panel).
 Tus obras y tus citas se quedan como están.
 
+Además, **Kento se abre en el navegador que elijas**, aunque no sea el de siempre:
+`kento ui --browser chrome`, o `firefox`, o cualquier otro. Se puede
+[dejar fijo](https://github.com/tineo/kento/blob/main/docs/guia.md#abrir-la-biblioteca), y también
+vale para `kento login`.
+
 ### Instalar o actualizar
 
 En Linux (x86_64 y ARM) y en Mac con Apple Silicon (M1 o posterior):

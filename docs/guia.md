@@ -23,6 +23,17 @@ kento ui
 La biblioteca se abre en el navegador. Deja esa terminal abierta mientras la uses y, para
 terminar, pulsa Ctrl-C en ella.
 
+Para abrirla en un navegador que no sea el de siempre, indícalo:
+
+```sh
+kento ui --browser chrome
+```
+
+Puede ser `chrome`, `firefox` o cualquier otro, por el nombre de su programa, como `chromium`, o de
+su aplicación, si usas un Mac, como `Safari`. Para que sea siempre ese, pon la variable
+`KENTO_BROWSER`: añade `export KENTO_BROWSER=chrome` al final de `~/.bashrc` (en un Mac, de
+`~/.zshrc`) y abre otra terminal.
+
 Si el navegador no se abre solo, copia la dirección que sale en la terminal. Vale una sola vez:
 si la necesitas de nuevo, vuelve a ejecutar `kento ui`.
 

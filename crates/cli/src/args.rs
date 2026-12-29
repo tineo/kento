@@ -46,7 +46,9 @@ Google Drive
   restore [COPIA]       Rehace la biblioteca, o baja los PDF que le falten
 
 OBRA es el número que muestran `list` y `search`. La biblioteca está en ~/Kento, salvo
-que indiques otra carpeta con --library o en la variable KENTO_LIBRARY.
+que indiques otra carpeta con --library o en la variable KENTO_LIBRARY. El navegador es
+el de siempre, salvo que indiques otro, como chrome o firefox, con --browser o en la
+variable KENTO_BROWSER.
 ";
 
 #[derive(Debug, PartialEq, Eq)]
@@ -62,6 +64,7 @@ pub enum Command {
     Ui {
         /// Cero para que lo elija el sistema.
         port: u16,
+        browser: Option<OsString>,
     },
     Add {
         pdfs: Vec<PathBuf>,
@@ -101,7 +104,10 @@ pub enum Command {
         what: Selection,
         format: Format,
     },
-    Login(PathBuf),
+    Login {
+        credentials: PathBuf,
+        browser: Option<OsString>,
+    },
     Backup,
     /// Qué copia, contando desde la más reciente.
     Restore(Option<usize>),
@@ -119,6 +125,7 @@ pub enum Selection {
 #[derive(Default)]
 struct Options {
     port: Option<u16>,
+    browser: Option<OsString>,
     offline: bool,
     yes: bool,
     csl: bool,
@@ -150,6 +157,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
                 let number = value.to_str().and_then(|value| value.parse().ok());
                 options.port = Some(number.ok_or("--port es un número, como 8080")?);
             }
+            Arg::Long("browser") => {
+                let name = parser.value().map_err(|_| "falta el nombre de --browser")?;
+                options.browser = Some(name);
+            }
             Arg::Value(word) => words.push(word),
             Arg::Short(option) => return Err(format!("no existe la opción «-{option}»")),
             Arg::Long(option) => return Err(format!("no existe la opción «--{option}»")),
@@ -162,6 +173,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
     };
     let name = name.to_string_lossy();
     let command = read(&name, words.collect(), &options)?;
+    let browses = matches!(command, Command::Ui { .. } | Command::Login { .. });
     let exports = matches!(command, Command::Export { .. });
     let asks = matches!(command, Command::Merge { .. } | Command::Remove { .. });
     for (option, given, belongs) in [
@@ -170,6 +182,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Args, String> {
             options.port.is_some(),
             matches!(command, Command::Ui { .. }),
         ),
+        ("browser", options.browser.is_some(), browses),
         (
             "offline",
             options.offline,
@@ -200,6 +213,7 @@ fn read(name: &str, rest: Vec<OsString>, options: &Options) -> Result<Command, S
         ("help", _) => Command::Help,
         ("ui", []) => Command::Ui {
             port: options.port.unwrap_or(0),
+            browser: options.browser.clone(),
         },
         ("add", [_, ..]) => Command::Add {
             pdfs: rest.into_iter().map(PathBuf::from).collect(),
@@ -257,7 +271,10 @@ fn read(name: &str, rest: Vec<OsString>, options: &Options) -> Result<Command, S
             },
         },
         ("login", [_]) => match rest.into_iter().next() {
-            Some(path) => Command::Login(path.into()),
+            Some(path) => Command::Login {
+                credentials: path.into(),
+                browser: options.browser.clone(),
+            },
             None => Command::Help,
         },
         ("backup", []) => Command::Backup,
@@ -341,8 +358,20 @@ mod tests {
                     offline: true,
                 },
             ),
-            ("ui", Command::Ui { port: 0 }),
-            ("ui --port 8080", Command::Ui { port: 8080 }),
+            (
+                "ui",
+                Command::Ui {
+                    port: 0,
+                    browser: None,
+                },
+            ),
+            (
+                "ui --port 8080 --browser firefox",
+                Command::Ui {
+                    port: 8080,
+                    browser: Some("firefox".into()),
+                },
+            ),
             ("list", Command::List),
             (
                 "search red neuronal",
@@ -439,7 +468,20 @@ mod tests {
                 },
             ),
             ("distinct 3 7", Command::Distinct(three, seven)),
-            ("login c.json", Command::Login("c.json".into())),
+            (
+                "login c.json",
+                Command::Login {
+                    credentials: "c.json".into(),
+                    browser: None,
+                },
+            ),
+            (
+                "login --browser=chrome c.json",
+                Command::Login {
+                    credentials: "c.json".into(),
+                    browser: Some("chrome".into()),
+                },
+            ),
             ("backup", Command::Backup),
             ("restore", Command::Restore(None)),
             ("restore 2", Command::Restore(Some(2))),
@@ -488,6 +530,11 @@ mod tests {
             ("ui --port", "falta el número de --port"),
             ("ui --port mil", "--port es un número, como 8080"),
             ("list --port 8080", "«list» no tiene la opción --port"),
+            ("ui --browser", "falta el nombre de --browser"),
+            (
+                "list --browser firefox",
+                "«list» no tiene la opción --browser",
+            ),
             (
                 "use 3 fecha google",
                 "«google» no es una fuente. Puede ser: crossref, openalex, arxiv, pdf",

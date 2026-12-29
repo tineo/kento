@@ -2,12 +2,14 @@
 
 mod args;
 mod drive;
+mod outside;
 mod text;
 mod works;
 
 use std::{
     env,
     error::Error,
+    ffi::OsString,
     io::{self, Write},
     path::{Path, PathBuf},
     process::ExitCode,
@@ -42,7 +44,7 @@ fn run(args: Args, out: &mut dyn Write) -> Result {
     match args.command {
         Command::Help => write!(out, "{}", args::HELP)?,
         Command::Version => writeln!(out, "kento {}", env!("CARGO_PKG_VERSION"))?,
-        Command::Ui { port } => ui(&root, port, out)?,
+        Command::Ui { port, browser } => ui(&root, port, browser, out)?,
         Command::Add { pdfs, offline } => works::add(&root, &pdfs, offline, out)?,
         Command::List => works::list(&existing()?, out)?,
         Command::Search(words) => works::search(&existing()?, &words, out)?,
@@ -68,7 +70,10 @@ fn run(args: Args, out: &mut dyn Write) -> Result {
         } => works::merge(&mut existing()?, keep, discard, sure, out)?,
         Command::Distinct(a, b) => works::distinct(&mut existing()?, a, b, out)?,
         Command::Export { what, format } => works::export(&existing()?, what, format, out)?,
-        Command::Login(credentials) => drive::login(&credentials, out)?,
+        Command::Login {
+            credentials,
+            browser,
+        } => drive::login(&credentials, browser, out)?,
         Command::Backup => drive::backup(&mut existing()?, out)?,
         Command::Restore(copy) => drive::restore(&root, copy, out)?,
     }
@@ -76,7 +81,7 @@ fn run(args: Args, out: &mut dyn Write) -> Result {
 }
 
 /// Abre la biblioteca en el navegador, y la atiende hasta que se pulse Ctrl-C.
-fn ui(root: &Path, port: u16, out: &mut dyn Write) -> Result {
+fn ui(root: &Path, port: u16, browser: Option<OsString>, out: &mut dyn Write) -> Result {
     let server = Server::bind(
         root,
         Options {
@@ -93,8 +98,7 @@ fn ui(root: &Path, port: u16, out: &mut dyn Write) -> Result {
         server.url()
     )?;
     out.flush()?;
-    // Sin navegador, queda la dirección.
-    let _ = works::open_outside(server.url().as_ref());
+    outside::browse(server.url(), browser);
     Ok(server.run()?)
 }
 
